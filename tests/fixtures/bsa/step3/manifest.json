@@ -1,0 +1,267 @@
+{
+  "fuzz103.bsa": {
+    "sha256": "cf438c1361b133a3937bf8077fecd436978eb6c637f7822125df6b94cbdbb5ce",
+    "entries": [
+      {
+        "path": "misc/compressed.bin",
+        "size": 391,
+        "sha256": "c21bbe9fa15359209bbc7f82257127814bd89a6b9be63a1cc58758a612bf452f"
+      },
+      {
+        "path": "misc/raw.bin",
+        "size": 5,
+        "sha256": "5994471abb01112afcc18159f6cc74b4f511b99806da59b3caf5a9c173cacfc5"
+      }
+    ]
+  },
+  "root103.bsa": {
+    "sha256": "a10c307bc67bc5b37b2cc7cd15877b6e690ecc520bea576c1f09d2dcefff456a",
+    "entries": [
+      {
+        "path": "root.dat",
+        "size": 10,
+        "sha256": "6b30d6663cf18a4f3d03cab69f6b295ab43a79ec810f6cfbd683313bcfd91799"
+      }
+    ]
+  },
+  "fuzz104.bsa": {
+    "sha256": "e0a9e7fbdfbe79121b3cfefeb3921aeb2bd99e6292a57bb14498f89baf3d7ea0",
+    "entries": [
+      {
+        "path": "misc/compressed.bin",
+        "size": 391,
+        "sha256": "c21bbe9fa15359209bbc7f82257127814bd89a6b9be63a1cc58758a612bf452f"
+      },
+      {
+        "path": "misc/raw.bin",
+        "size": 5,
+        "sha256": "5994471abb01112afcc18159f6cc74b4f511b99806da59b3caf5a9c173cacfc5"
+      }
+    ]
+  },
+  "root104.bsa": {
+    "sha256": "ddf5242d415aca1db5ea1e4b46952fcd2ef81feb7ab621c88037bfecce92baf6",
+    "entries": [
+      {
+        "path": "root.dat",
+        "size": 10,
+        "sha256": "6b30d6663cf18a4f3d03cab69f6b295ab43a79ec810f6cfbd683313bcfd91799"
+      }
+    ]
+  },
+  "fuzz105.bsa": {
+    "sha256": "f79880093494c89a2fc00a8a8dd40a596063086fd362af29f96a3510899c4371",
+    "entries": [
+      {
+        "path": "misc/compressed.bin",
+        "size": 391,
+        "sha256": "c21bbe9fa15359209bbc7f82257127814bd89a6b9be63a1cc58758a612bf452f"
+      },
+      {
+        "path": "misc/raw.bin",
+        "size": 5,
+        "sha256": "5994471abb01112afcc18159f6cc74b4f511b99806da59b3caf5a9c173cacfc5"
+      }
+    ]
+  },
+  "root105.bsa": {
+    "sha256": "c7b4ee9abfbb66c9d2fc5338f0e96967011f6bec57851fdcfb4c6220c6a5cbb0",
+    "entries": [
+      {
+        "path": "root.dat",
+        "size": 10,
+        "sha256": "6b30d6663cf18a4f3d03cab69f6b295ab43a79ec810f6cfbd683313bcfd91799"
+      }
+    ]
+  },
+  "lz4_matrix.bsa": {
+    "sha256": "9f3590d16e609840bdfe097582086f4ef83c89050ec10836db5235333e5ccad4",
+    "entries": [
+      {
+        "path": "misc/case00.bin",
+        "size": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "path": "misc/case01.bin",
+        "size": 1,
+        "sha256": "252f10c83610ebca1a059c0bae8255eba2f95be4d1d7bcfa89d7248a82d9f111"
+      },
+      {
+        "path": "misc/case02.bin",
+        "size": 3,
+        "sha256": "b5d4045c3f466fa91fe2cc6abe79232a1a57cdf104f7a26e716e0a1e2789df78"
+      },
+      {
+        "path": "misc/case03.bin",
+        "size": 4,
+        "sha256": "d70906dbb5f680792dd854d0b16811ecfc7bdd36810fbd3cb52b704670cd84b8"
+      },
+      {
+        "path": "misc/case04.bin",
+        "size": 15,
+        "sha256": "37efcc1a8f8ba55684c8dc4fcfc3f31ffd0298219c860c8f2b273d183a57f01e"
+      },
+      {
+        "path": "misc/case05.bin",
+        "size": 16,
+        "sha256": "c5553540a9e72c86d0a9fbd7dc9b4d61fa132a0b6867aeefd4cde6ef59c98468"
+      },
+      {
+        "path": "misc/case06.bin",
+        "size": 17,
+        "sha256": "4ff185366703421433c5d85a6162aa41c12ba380dd1ee1b1944528f52e4769ba"
+      },
+      {
+        "path": "misc/case07.bin",
+        "size": 31,
+        "sha256": "e625cf6f2bcecbee22a6e452ffaa530cbaa61262c7acddf1441a87909a356e67"
+      },
+      {
+        "path": "misc/case08.bin",
+        "size": 65537,
+        "sha256": "89da5534e78fd8f01e4e1b01cc2bdea9bac996fe0f36ef8d0f61800db01db845"
+      },
+      {
+        "path": "misc/case09.bin",
+        "size": 131091,
+        "sha256": "3a5dabbe8417f29106dab2850ec467b68c33abc072c48c118422a6891ccc9698"
+      },
+      {
+        "path": "misc/case10.bin",
+        "size": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "path": "misc/case11.bin",
+        "size": 1,
+        "sha256": "5e1effe9b7bab73dce628ccd9f0cbbb16c1e6efc6c4f311e59992a467bc119fd"
+      },
+      {
+        "path": "misc/case12.bin",
+        "size": 3,
+        "sha256": "b5d4045c3f466fa91fe2cc6abe79232a1a57cdf104f7a26e716e0a1e2789df78"
+      },
+      {
+        "path": "misc/case13.bin",
+        "size": 4,
+        "sha256": "f416e76b371942cd178a305fdfcddfa8b4eca0c8cc7dc768fdc8c35a911ed9cc"
+      },
+      {
+        "path": "misc/case14.bin",
+        "size": 15,
+        "sha256": "37efcc1a8f8ba55684c8dc4fcfc3f31ffd0298219c860c8f2b273d183a57f01e"
+      },
+      {
+        "path": "misc/case15.bin",
+        "size": 16,
+        "sha256": "3eebe2c9940341664d7e04595a167e26df1291c42bfd87d62cd2eb0f3e28f872"
+      },
+      {
+        "path": "misc/case16.bin",
+        "size": 17,
+        "sha256": "4ff185366703421433c5d85a6162aa41c12ba380dd1ee1b1944528f52e4769ba"
+      },
+      {
+        "path": "misc/case17.bin",
+        "size": 31,
+        "sha256": "f0ba8e3e03469ea805120f3b2a889b00f90d25f8bf56513e54ed8d587cd76771"
+      },
+      {
+        "path": "misc/case18.bin",
+        "size": 65537,
+        "sha256": "89da5534e78fd8f01e4e1b01cc2bdea9bac996fe0f36ef8d0f61800db01db845"
+      },
+      {
+        "path": "misc/case19.bin",
+        "size": 131091,
+        "sha256": "dd61856dc968fbd45211faea27d7f69a92ba5a017199766e2f0443ef98d61e53"
+      },
+      {
+        "path": "misc/case20.bin",
+        "size": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "path": "misc/case21.bin",
+        "size": 1,
+        "sha256": "2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881"
+      },
+      {
+        "path": "misc/case22.bin",
+        "size": 3,
+        "sha256": "b5d4045c3f466fa91fe2cc6abe79232a1a57cdf104f7a26e716e0a1e2789df78"
+      },
+      {
+        "path": "misc/case23.bin",
+        "size": 4,
+        "sha256": "dc8f24263a4518fa032b63076308474381a8ca6e59699419e4082350b9224338"
+      },
+      {
+        "path": "misc/case24.bin",
+        "size": 15,
+        "sha256": "37efcc1a8f8ba55684c8dc4fcfc3f31ffd0298219c860c8f2b273d183a57f01e"
+      },
+      {
+        "path": "misc/case25.bin",
+        "size": 16,
+        "sha256": "3c8f0e180954a2d953afa1cdc48aa0913d706973dbd4ebd2e75dff67a83f9f63"
+      },
+      {
+        "path": "misc/case26.bin",
+        "size": 17,
+        "sha256": "4ff185366703421433c5d85a6162aa41c12ba380dd1ee1b1944528f52e4769ba"
+      },
+      {
+        "path": "misc/case27.bin",
+        "size": 31,
+        "sha256": "784dd2d00a349c0875fb03e1362c793622333fe7cf2a920c97edb2d83e31d472"
+      },
+      {
+        "path": "misc/case28.bin",
+        "size": 65537,
+        "sha256": "89da5534e78fd8f01e4e1b01cc2bdea9bac996fe0f36ef8d0f61800db01db845"
+      },
+      {
+        "path": "misc/case29.bin",
+        "size": 131091,
+        "sha256": "49debb177616a0f46e91d5ae9ad3adfd1930fe803d0b7292f2d2a0d47cf35d5f"
+      },
+      {
+        "path": "misc/case30.bin",
+        "size": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "path": "misc/case31.bin",
+        "size": 1,
+        "sha256": "252f10c83610ebca1a059c0bae8255eba2f95be4d1d7bcfa89d7248a82d9f111"
+      }
+    ]
+  },
+  "large104.bsa": {
+    "sha256": "af98088d0d9de77aa595ad524fbe8d3331c6f8543a072ee5807222b1f6d3aa36",
+    "entries": [
+      {
+        "path": "misc/large.bin",
+        "size": 134217728,
+        "sha256": "7237c6c5c9d986432af2a0f30f769afae9b7f16c1c21a01dedad0059185580b5"
+      }
+    ]
+  },
+  "large105.bsa": {
+    "sha256": "6bfeb79f61e4a4db92d44ad4740075c918e39d03cbfe0bb4143d7e4c18f8a0a7",
+    "entries": [
+      {
+        "path": "misc/large.bin",
+        "size": 134217728,
+        "sha256": "7237c6c5c9d986432af2a0f30f769afae9b7f16c1c21a01dedad0059185580b5"
+      }
+    ]
+  },
+  "many105.bsa": {
+    "sha256": "a89be4d51d2a3689573fcfb78831693c84822f1c5ea32efe2014c7301db1c895",
+    "count": 100000,
+    "entry_rule": "misc/f%06d.dat: uint32 little-endian index"
+  }
+}

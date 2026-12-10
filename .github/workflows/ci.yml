@@ -1,0 +1,76 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux-tests:
+    name: Core tests (Linux)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build g++ zlib1g-dev
+          python -m pip install -r tests/requirements.txt
+      - name: Build
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DPython3_EXECUTABLE="$(which python)"
+          cmake --build build
+      - name: Test
+        run: ctest --test-dir build -j4 --output-on-failure
+
+  windows-dll:
+    name: 7BSA.dll (MinGW cross build + real 7-Zip under Wine)
+    runs-on: ubuntu-24.04
+    env:
+      SEVENZIP_VERSION: "2606"
+      SEVENZIP_TAG: "26.06"
+      WINEDEBUG: "-all"
+      WINEDLLOVERRIDES: "mscoree,mshtml="
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build g++-mingw-w64-x86-64-posix gcc-mingw-w64-x86-64-posix \
+                                  libz-mingw-w64-dev wine64 7zip python3
+      - name: Build 7BSA.dll
+        run: |
+          cmake -S . -B build-win -G Ninja -DCMAKE_TOOLCHAIN_FILE=cmake/mingw-w64-x86_64.cmake \
+                -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
+          cmake --build build-win
+      - name: Get stock 7-Zip ${{ env.SEVENZIP_TAG }}
+        run: |
+          curl -fsSL -o 7z-setup.exe \
+            "https://github.com/ip7z/7zip/releases/download/${SEVENZIP_TAG}/7z${SEVENZIP_VERSION}-x64.exe"
+          7z x -y -o7zip 7z-setup.exe
+          mkdir -p 7zip/Formats
+          cp build-win/7BSA.dll 7zip/Formats/
+      - name: End-to-end test in 7z.exe
+        run: python3 scripts/test_7zip.py 7zip --wine /usr/lib/wine/wine64
+      - name: Package
+        run: |
+          VERSION=$(sed -n 's/^project(SevenBSA VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
+          mkdir -p dist/7BSA/Formats/7BSA-licenses
+          cp build-win/7BSA.dll plugin/7BSA.ini dist/7BSA/Formats/
+          cp LICENSE dist/7BSA/Formats/7BSA-licenses/7BSA-LGPL-2.1.txt
+          cp third_party/libdeflate-1.23/COPYING dist/7BSA/Formats/7BSA-licenses/libdeflate.txt
+          cp third_party/lz4-1.10.0/lib/LICENSE dist/7BSA/Formats/7BSA-licenses/lz4.txt
+          cp THIRD_PARTY_NOTICES.md dist/7BSA/Formats/7BSA-licenses/
+          cp README.md dist/7BSA/README.md
+          (cd dist/7BSA && 7z a -tzip "../7BSA-${VERSION}.zip" Formats README.md)
+          echo "VERSION=${VERSION}" >> "$GITHUB_ENV"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: 7BSA-${{ env.VERSION }}
+          path: dist/7BSA-${{ env.VERSION }}.zip

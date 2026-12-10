@@ -1,0 +1,110 @@
+{
+  "format": "Bethesda TES4-family BSA synthetic differential corpus",
+  "cases": [
+    {
+      "archive": "synthetic_v103_mixed.bsa",
+      "version": 103,
+      "archive_sha256": "2760a9793808cab4e4ef731c158a3751167733e3f73671dcd81ad860358d2a1d",
+      "archive_size": 744,
+      "compressed_default": false,
+      "embed_names": false,
+      "v103_0x100_set_but_not_embed": true,
+      "files": [
+        {
+          "path": "meshes\\alpha.nif",
+          "size": 295,
+          "sha256": "2076c1142e711d79c64d35d115102eac8196c53a87d1ceda8bd2639c430951d3",
+          "compression_toggle": false,
+          "effective_compressed": false,
+          "lz4_linked": null
+        },
+        {
+          "path": "misc\\repeat.txt",
+          "size": 90115,
+          "sha256": "ff0e03d513b1dbb5723db9a9ba25a5bc7c36d399d992f58a81a714c0af97e66a",
+          "compression_toggle": true,
+          "effective_compressed": true,
+          "lz4_linked": null
+        },
+        {
+          "path": "misc\\empty.dat",
+          "size": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "compression_toggle": true,
+          "effective_compressed": true,
+          "lz4_linked": null
+        }
+      ]
+    },
+    {
+      "archive": "synthetic_v104_embed_mixed.bsa",
+      "version": 104,
+      "archive_sha256": "28dcd09defe0936c1ac2652601d6c80bac1dedd7731e289b576332c6c5d8115b",
+      "archive_size": 4468,
+      "compressed_default": true,
+      "embed_names": true,
+      "v103_0x100_set_but_not_embed": false,
+      "files": [
+        {
+          "path": "meshes\\alpha.nif",
+          "size": 295,
+          "sha256": "2076c1142e711d79c64d35d115102eac8196c53a87d1ceda8bd2639c430951d3",
+          "compression_toggle": false,
+          "effective_compressed": true,
+          "lz4_linked": null
+        },
+        {
+          "path": "sound\\raw.wav",
+          "size": 4112,
+          "sha256": "8db3731ea0311c76658a0e7ecf2674c4900d40eee17b0d6c41871d58ce1b9a8b",
+          "compression_toggle": true,
+          "effective_compressed": false,
+          "lz4_linked": null
+        },
+        {
+          "path": "misc\\empty.dat",
+          "size": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "compression_toggle": false,
+          "effective_compressed": true,
+          "lz4_linked": null
+        }
+      ]
+    },
+    {
+      "archive": "synthetic_v105_lz4_mixed.bsa",
+      "version": 105,
+      "archive_sha256": "c506ab608def560a6c7e835d05ae845175e442f63dba2c31754eb846f4f4b072",
+      "archive_size": 9092,
+      "compressed_default": true,
+      "embed_names": true,
+      "v103_0x100_set_but_not_embed": false,
+      "files": [
+        {
+          "path": "textures\\large.dds",
+          "size": 225904,
+          "sha256": "0f6d5421c71141e3207b3a642df0fee075b39e1ec4b458e91b7ea5ba7d5188b5",
+          "compression_toggle": false,
+          "effective_compressed": true,
+          "lz4_linked": false
+        },
+        {
+          "path": "scripts\\linked.bin",
+          "size": 190000,
+          "sha256": "eeae062d3a3a2a4ab65fba5ca6523a06160e3a8e83d2399a3d8855c8238aca46",
+          "compression_toggle": false,
+          "effective_compressed": true,
+          "lz4_linked": true
+        },
+        {
+          "path": "sound\\raw.wav",
+          "size": 4112,
+          "sha256": "8db3731ea0311c76658a0e7ecf2674c4900d40eee17b0d6c41871d58ce1b9a8b",
+          "compression_toggle": true,
+          "effective_compressed": false,
+          "lz4_linked": null
+        }
+      ]
+    }
+  ]
+}

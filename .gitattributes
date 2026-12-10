@@ -1,0 +1,10 @@
+* text=auto eol=lf
+# Test data is compared by hash: never convert line endings.
+tests/fixtures/** -text
+third_party/** -text
+*.ba2 binary
+*.bsa binary
+*.dds binary
+# Shipped next to the DLL; edited with Notepad.
+plugin/7BSA.ini text eol=crlf
+*.rc.in text eol=crlf

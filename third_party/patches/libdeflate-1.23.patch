@@ -1,0 +1,785 @@
+diff -ruN libdeflate-1.23/lib/bt_matchfinder.h b/libdeflate-1.23/lib/bt_matchfinder.h
+--- a/libdeflate-1.23/lib/bt_matchfinder.h	2024-12-11 07:30:24.000000000 +0100
++++ b/libdeflate-1.23/lib/bt_matchfinder.h	2026-12-07 05:30:52.291402043 +0100
+@@ -146,7 +146,8 @@
+ 				const u32 max_search_depth,
+ 				u32 * const next_hashes,
+ 				struct lz_match *lz_matchptr,
+-				const bool record_matches)
++				const bool record_matches, bool *level_independent,
++				const u32 proof_max_len)
+ {
+ 	const u8 *in_next = in_base + cur_pos;
+ 	u32 depth_remaining = max_search_depth;
+@@ -218,10 +219,27 @@
+ 	len = 0;
+ 
+ 	for (;;) {
++		/* All near-optimal levels search at least 35 nodes.  A proof
++		 * conservatively excludes even the 35th node. */
++		if (level_independent && *level_independent && max_search_depth - depth_remaining >= 34)
++			*level_independent = false;
+ 		matchptr = &in_base[cur_node];
+ 
+ 		if (matchptr[len] == in_next[len]) {
+ 			len = lz_extend(in_next, matchptr, len + 1, max_len);
++			/* An early exit is level-independent only if every level
++			 * stops at this same node. For skip operations the search
++			 * length is capped at nice_len; extend solely for the proof.
++			 * A full-length match (including the input tail) satisfies
++			 * even level 12. Shorter matches may change tree topology. */
++			if (level_independent && *level_independent &&
++			    len >= MIN(75, proof_max_len)) {
++				u32 full_len = len;
++				if (!record_matches && len == max_len && len < proof_max_len)
++					full_len = lz_extend(in_next, matchptr, len, proof_max_len);
++				if (full_len != proof_max_len || len < nice_len)
++					*level_independent = false;
++			}
+ 			if (!record_matches || len > best_len) {
+ 				if (record_matches) {
+ 					best_len = len;
+@@ -311,7 +329,7 @@
+ 					       max_search_depth,
+ 					       next_hashes,
+ 					       lz_matchptr,
+-					       true);
++					       true, NULL, 0);
+ }
+ 
+ /*
+@@ -336,7 +354,7 @@
+ 					max_search_depth,
+ 					next_hashes,
+ 					NULL,
+-					false);
++					false, NULL, 0);
+ }
+ 
+ #endif /* LIB_BT_MATCHFINDER_H */
+diff -ruN libdeflate-1.23/lib/deflate_compress.c b/libdeflate-1.23/lib/deflate_compress.c
+--- a/libdeflate-1.23/lib/deflate_compress.c	2024-12-11 07:30:24.000000000 +0100
++++ b/libdeflate-1.23/lib/deflate_compress.c	2026-12-07 06:57:09.361537157 +0100
+@@ -462,6 +462,18 @@
+ 
+ 	/* The compression level with which this compressor was created */
+ 	unsigned compression_level;
++	bool b7_reference_parser; /* differential testing of local exact optimizations */
++	size_t b7_dictionary_size; /* preceding bytes, only in linked fragments */
++	/* A caller-owned, immutable-input-scoped match trace. Only traces
++	 * proven independent of all three near-optimal levels may be replayed. */
++	struct {
++		const u8 *input;
++		size_t input_size;
++		u8 *workspace;
++		size_t capacity, used;
++		unsigned state, replays; /* 0 disabled, 1 record, 2 replay */
++		bool only_literals;
++	} b7_trace;
+ 
+ 	/* Anything of this size or less we won't bother trying to compress. */
+ 	size_t max_passthrough_size;
+@@ -707,6 +719,7 @@
+ 
+ 	/* true if the output buffer ran out of space */
+ 	bool overflow;
++	bool nonfinal_segment;
+ };
+ 
+ /*
+@@ -1743,6 +1756,8 @@
+ 	ASSERT((bitbuf & ~(((bitbuf_t)1 << bitcount) - 1)) == 0);
+ 	ASSERT(out_next <= os->end);
+ 	ASSERT(!os->overflow);
++	/* Keep final-block length validation, but emit a nonfinal fragment. */
++	is_final_block = is_final_block && !os->nonfinal_segment;
+ 
+ 	/* Precompute the precode items and build the precode. */
+ 	deflate_precompute_huffman_header(c);
+@@ -3399,6 +3414,122 @@
+ 	deflate_make_huffman_codes(&c->freqs, &c->codes);
+ }
+ 
++#if (defined(ARCH_X86_64) || defined(ARCH_X86_32)) && (defined(__GNUC__) || defined(__clang__)) && !defined(_MSC_VER)
++#define B7_AVX2_PARSER 1
++__attribute__((target("avx2")))
++static void
++deflate_find_min_cost_path_avx2(struct libdeflate_compressor *c,
++			   const u32 block_length,
++			   const struct lz_match *cache_ptr)
++{
++	struct deflate_optimum_node *end_node =
++		&c->p.n.optimum_nodes[block_length];
++	struct deflate_optimum_node *cur_node = end_node;
++
++	cur_node->cost_to_end = 0;
++	do {
++		unsigned num_matches;
++		unsigned literal;
++		u32 best_cost_to_end;
++
++		cur_node--;
++		cache_ptr--;
++
++		num_matches = cache_ptr->length;
++		literal = cache_ptr->offset;
++
++		/* It's always possible to choose a literal. */
++		best_cost_to_end = c->p.n.costs.literal[literal] +
++				   (cur_node + 1)->cost_to_end;
++		cur_node->item = ((u32)literal << OPTIMUM_OFFSET_SHIFT) | 1;
++
++		/* Also consider matches if there are any. */
++		if (num_matches) {
++			const struct lz_match *match;
++			unsigned len;
++			unsigned offset;
++			unsigned offset_slot;
++			u32 offset_cost;
++			u32 cost_to_end;
++
++			/*
++			 * Consider each length from the minimum
++			 * (DEFLATE_MIN_MATCH_LEN) to the length of the longest
++			 * match found at this position.  For each length, we
++			 * consider only the smallest offset for which that
++			 * length is available.  Although this is not guaranteed
++			 * to be optimal due to the possibility of a larger
++			 * offset costing less than a smaller offset to code,
++			 * this is a very useful heuristic.
++			 */
++			match = cache_ptr - num_matches;
++			len = DEFLATE_MIN_MATCH_LEN;
++			do {
++				offset = match->offset;
++				offset_slot = c->p.n.offset_slot_full[offset];
++				offset_cost =
++					c->p.n.costs.offset_slot[offset_slot];
++                /* Eight costs deinterleaved from eight (cost,item) nodes.
++                 * Strict unsigned minimum; the first minimum wins. */
++                if (match->length + 1 - len >= 32) {
++                    const __m256i oc = _mm256_set1_epi32(offset_cost);
++                    for (; len + 7 <= match->length; len += 8) {
++                        __m256i a = _mm256_loadu_si256((const __m256i *)(cur_node + len));
++                        __m256i b = _mm256_loadu_si256((const __m256i *)(cur_node + len + 4));
++                        __m256i v = _mm256_castps_si256(_mm256_shuffle_ps(
++                            _mm256_castsi256_ps(a), _mm256_castsi256_ps(b), 0x88));
++                        v = _mm256_permute4x64_epi64(v, 0xd8);
++                        v = _mm256_add_epi32(v, _mm256_loadu_si256((const __m256i *)&c->p.n.costs.length[len]));
++                        v = _mm256_add_epi32(v, oc);
++                        __m128i m = _mm_min_epu32(_mm256_castsi256_si128(v), _mm256_extracti128_si256(v, 1));
++                        m = _mm_min_epu32(m, _mm_shuffle_epi32(m, 0x4e));
++                        m = _mm_min_epu32(m, _mm_shuffle_epi32(m, 0xb1));
++                        u32 lowest = (u32)_mm_cvtsi128_si32(m);
++                        if (lowest < best_cost_to_end) {
++                            unsigned mask = (unsigned)_mm256_movemask_ps(_mm256_castsi256_ps(
++                                _mm256_cmpeq_epi32(v, _mm256_set1_epi32(lowest))));
++                            unsigned k = __builtin_ctz(mask);
++                            best_cost_to_end = lowest;
++                            cur_node->item = (len + k) | ((u32)offset << OPTIMUM_OFFSET_SHIFT);
++                        }
++                    }
++                }
++                for (; len <= match->length; ++len) {
++					cost_to_end = offset_cost +
++						c->p.n.costs.length[len] +
++						(cur_node + len)->cost_to_end;
++					if (cost_to_end < best_cost_to_end) {
++						best_cost_to_end = cost_to_end;
++						cur_node->item = len |
++							((u32)offset <<
++							 OPTIMUM_OFFSET_SHIFT);
++					}
++				}
++			} while (++match != cache_ptr);
++			cache_ptr -= num_matches;
++		}
++		cur_node->cost_to_end = best_cost_to_end;
++	} while (cur_node != &c->p.n.optimum_nodes[0]);
++
++	deflate_reset_symbol_frequencies(c);
++	deflate_tally_item_list(c, block_length);
++	deflate_make_huffman_codes(&c->freqs, &c->codes);
++}
++
++#endif
++
++static void
++b7_find_min_cost_path(struct libdeflate_compressor *c, u32 block_length, const struct lz_match *cache_ptr)
++{
++#ifdef B7_AVX2_PARSER
++    if (!c->b7_reference_parser && HAVE_AVX2(get_x86_cpu_features())) {
++        deflate_find_min_cost_path_avx2(c, block_length, cache_ptr);
++        return;
++    }
++#endif
++    deflate_find_min_cost_path(c, block_length, cache_ptr);
++}
++
+ /*
+  * Choose the literals and matches for the current block, then output the block.
+  *
+@@ -3439,6 +3570,31 @@
+ 	deflate_choose_all_literals(c, block_begin, block_length);
+ 	only_lits_cost = deflate_compute_true_cost(c);
+ 
++	/* Exact shortcut: each cache item represents one literal position and
++	 * additional entries represent matches. Without matches, every parse
++	 * is the same. Preserve the static-cost comparison, next-block cost
++	 * model and tie policy without redundant graph passes. */
++	if (!c->b7_reference_parser &&
++	    cache_ptr - c->p.n.match_cache == block_length) {
++		if (block_length <= c->p.n.max_len_to_optimize_static_block) {
++			static_cost = 7;
++			for (i = 0; i < DEFLATE_NUM_LITERALS; i++)
++				static_cost += c->freqs.litlen[i] *
++					c->static_codes.lens.litlen[i];
++		}
++		if (static_cost < only_lits_cost) {
++			deflate_set_costs_from_codes(c, &c->static_codes.lens);
++			deflate_choose_all_literals(c, block_begin, block_length);
++		} else {
++			deflate_set_costs_from_codes(c, &c->codes.lens);
++		}
++		*used_only_literals = false;
++		seq_.litrunlen_and_length = block_length;
++		deflate_flush_block(c, os, block_begin, block_length, &seq_,
++				    is_final_block);
++		return;
++	}
++
+ 	/*
+ 	 * Force the block to really end at the desired length, even if some
+ 	 * matches extend beyond it.
+@@ -3458,7 +3614,7 @@
+ 		c->p.n.costs_saved = c->p.n.costs;
+ 
+ 		deflate_set_costs_from_codes(c, &c->static_codes.lens);
+-		deflate_find_min_cost_path(c, block_length, cache_ptr);
++		b7_find_min_cost_path(c, block_length, cache_ptr);
+ 		static_cost = c->p.n.optimum_nodes[0].cost_to_end / BIT_COST;
+ 		static_cost += 7; /* for the end-of-block symbol */
+ 
+@@ -3474,7 +3630,7 @@
+ 		 * Find the minimum-cost path for this pass.
+ 		 * Also set c->freqs and c->codes to match the path.
+ 		 */
+-		deflate_find_min_cost_path(c, block_length, cache_ptr);
++		b7_find_min_cost_path(c, block_length, cache_ptr);
+ 
+ 		/*
+ 		 * Compute the exact cost of the block if the path were to be
+@@ -3500,6 +3656,19 @@
+ 		/* Update the cost model from the Huffman codes. */
+ 		deflate_set_costs_from_codes(c, &c->codes.lens);
+ 
++		/* Exact fixed point: another pass would choose the same path,
++		 * codes and true cost, then terminate on the improvement test.
++		 * Do not compare unused length/offset slots. */
++		if (!c->b7_reference_parser && num_passes_remaining > 1 &&
++		    memcmp(c->p.n.costs.literal, c->p.n.costs_saved.literal,
++			   sizeof(c->p.n.costs.literal)) == 0 &&
++		    memcmp(c->p.n.costs.length + DEFLATE_MIN_MATCH_LEN,
++			   c->p.n.costs_saved.length + DEFLATE_MIN_MATCH_LEN,
++			   (DEFLATE_MAX_MATCH_LEN - DEFLATE_MIN_MATCH_LEN + 1) * sizeof(u32)) == 0 &&
++		    memcmp(c->p.n.costs.offset_slot, c->p.n.costs_saved.offset_slot,
++			   ARRAY_LEN(deflate_offset_slot_base) * sizeof(u32)) == 0)
++			break;
++
+ 	} while (--num_passes_remaining);
+ 
+ 	*used_only_literals = false;
+@@ -3514,7 +3683,7 @@
+ 		} else {
+ 			/* Static block ended up being best! */
+ 			deflate_set_costs_from_codes(c, &c->static_codes.lens);
+-			deflate_find_min_cost_path(c, block_length, cache_ptr);
++			b7_find_min_cost_path(c, block_length, cache_ptr);
+ 		}
+ 	} else if (true_cost >=
+ 		   best_true_cost + c->p.n.min_bits_to_use_nonfinal_path) {
+@@ -3523,7 +3692,7 @@
+ 		 * pass, so recover and use the min-cost path from that pass.
+ 		 */
+ 		c->p.n.costs = c->p.n.costs_saved;
+-		deflate_find_min_cost_path(c, block_length, cache_ptr);
++		b7_find_min_cost_path(c, block_length, cache_ptr);
+ 		deflate_set_costs_from_codes(c, &c->codes.lens);
+ 	}
+ 	deflate_flush_block(c, os, block_begin, block_length, seq,
+@@ -3590,24 +3759,49 @@
+  * - Symbol costs are unknown until the symbols have already been chosen
+  *   (so iterative optimization must be used)
+  */
+-static void
+-deflate_compress_near_optimal(struct libdeflate_compressor * restrict c,
++static forceinline void
++deflate_compress_near_optimal_impl(struct libdeflate_compressor * restrict c,
+ 			      const u8 *in, size_t in_nbytes,
+-			      struct deflate_output_bitstream *os)
++			      struct deflate_output_bitstream *os, bool trace_enabled)
+ {
+ 	const u8 *in_next = in;
+ 	const u8 *in_block_begin = in_next;
+ 	const u8 *in_end = in_next + in_nbytes;
+-	const u8 *in_cur_base = in_next;
++	const u8 *in_cur_base = in_next - c->b7_dictionary_size;
+ 	const u8 *in_next_slide =
+-		in_next + MIN(in_end - in_next, MATCHFINDER_WINDOW_SIZE);
++		in_cur_base + MIN(in_end - in_cur_base, MATCHFINDER_WINDOW_SIZE);
+ 	unsigned max_len = DEFLATE_MAX_MATCH_LEN;
+ 	unsigned nice_len = MIN(c->nice_match_length, max_len);
+ 	struct lz_match *cache_ptr = c->p.n.match_cache;
+ 	u32 next_hashes[2] = {0, 0};
+ 	bool prev_block_used_only_literals = false;
+ 
+-	bt_matchfinder_init(&c->p.n.bt_mf);
++	/* Scope is established by the archive writer around its candidate
++	 * trials. Never use a trace for a different input or reference call. */
++	bool recording = trace_enabled && c->b7_trace.state == 1;
++	bool only_literals = true;
++	const bool replaying = trace_enabled && c->b7_trace.state == 2;
++	size_t trace_pos = 0;
++	if (replaying)
++		c->b7_trace.replays++;
++	else
++		bt_matchfinder_init(&c->p.n.bt_mf);
++	/* Seed the dictionary using the same binary-tree insertion operation
++	 * as skipped bytes. The dictionary is previous output of this SAME
++	 * DEFLATE stream, not a zlib preset dictionary. Only the new input
++	 * contributes literals, block statistics, and output. */
++	if (c->b7_dictionary_size) {
++		const u8 *pos;
++		for (pos = in_cur_base; pos < in; ++pos) {
++			unsigned dmax = DEFLATE_MAX_MATCH_LEN;
++			unsigned dnice = MIN(c->nice_match_length, dmax);
++			adjust_max_and_nice_len(&dmax, &dnice, in_end - pos);
++			if (dmax >= BT_MATCHFINDER_REQUIRED_NBYTES)
++				bt_matchfinder_skip_byte(&c->p.n.bt_mf, in_cur_base,
++					pos - in_cur_base, dnice, c->max_search_depth,
++					next_hashes);
++		}
++	}
+ 	deflate_near_optimal_init_stats(c);
+ 
+ 	do {
+@@ -3653,7 +3847,8 @@
+ 
+ 			/* Slide the window forward if needed. */
+ 			if (in_next == in_next_slide) {
+-				bt_matchfinder_slide_window(&c->p.n.bt_mf);
++				if (!replaying)
++					bt_matchfinder_slide_window(&c->p.n.bt_mf);
+ 				in_cur_base = in_next;
+ 				in_next_slide = in_next +
+ 					MIN(remaining, MATCHFINDER_WINDOW_SIZE);
+@@ -3678,18 +3873,55 @@
+ 			matches = cache_ptr;
+ 			best_len = 0;
+ 			adjust_max_and_nice_len(&max_len, &nice_len, remaining);
+-			if (likely(max_len >= BT_MATCHFINDER_REQUIRED_NBYTES)) {
+-				cache_ptr = bt_matchfinder_get_matches(
+-						&c->p.n.bt_mf,
+-						in_cur_base,
+-						in_next - in_cur_base,
+-						max_len,
+-						nice_len,
+-						c->max_search_depth,
+-						next_hashes,
+-						matches);
+-				if (cache_ptr > matches)
+-					best_len = cache_ptr[-1].length;
++			if (replaying) {
++				u16 count;
++				/* Immutable trace: one count and match list per searched
++				 * position. Certified long-match skips are implicit; block
++				 * splitting remains level-specific. */
++				ASSERT(trace_pos + sizeof(count) <= c->b7_trace.used);
++				memcpy(&count, c->b7_trace.workspace + trace_pos, sizeof(count));
++				trace_pos += sizeof(count);
++				ASSERT(count <= MAX_MATCHES_PER_POS);
++				ASSERT(trace_pos + count * sizeof(*matches) <= c->b7_trace.used);
++				if (count) {
++					if (count == 1)
++						memcpy(matches, c->b7_trace.workspace + trace_pos, sizeof(*matches));
++					else
++						memcpy(matches, c->b7_trace.workspace + trace_pos, count * sizeof(*matches));
++					trace_pos += count * sizeof(*matches);
++					cache_ptr += count;
++				}
++			} else if (likely(max_len >= BT_MATCHFINDER_REQUIRED_NBYTES)) {
++				if (recording)
++					cache_ptr = bt_matchfinder_advance_one_byte(
++						&c->p.n.bt_mf, in_cur_base, in_next - in_cur_base,
++						max_len, nice_len, c->max_search_depth,
++						next_hashes, matches, true, &recording, max_len);
++				else
++					cache_ptr = bt_matchfinder_get_matches(
++						&c->p.n.bt_mf, in_cur_base, in_next - in_cur_base,
++						max_len, nice_len, c->max_search_depth,
++						next_hashes, matches);
++			}
++			if (cache_ptr > matches)
++				best_len = cache_ptr[-1].length;
++			if (recording) {
++				u16 count = cache_ptr - matches;
++				if (count) only_literals = false;
++				size_t bytes = sizeof(count) + count * sizeof(*matches);
++				if (bytes > c->b7_trace.capacity - trace_pos) {
++					recording = false;
++				} else {
++					memcpy(c->b7_trace.workspace + trace_pos, &count, sizeof(count));
++					trace_pos += sizeof(count);
++					if (count) {
++						if (count == 1)
++							memcpy(c->b7_trace.workspace + trace_pos, matches, sizeof(*matches));
++						else
++							memcpy(c->b7_trace.workspace + trace_pos, matches, count * sizeof(*matches));
++						trace_pos += count * sizeof(*matches);
++					}
++				}
+ 			}
+ 			if (in_next >= next_observation) {
+ 				if (best_len >= min_len) {
+@@ -3727,8 +3959,8 @@
+ 				do {
+ 					remaining = in_end - in_next;
+ 					if (in_next == in_next_slide) {
+-						bt_matchfinder_slide_window(
+-							&c->p.n.bt_mf);
++						if (!replaying)
++							bt_matchfinder_slide_window(&c->p.n.bt_mf);
+ 						in_cur_base = in_next;
+ 						in_next_slide = in_next +
+ 							MIN(remaining,
+@@ -3737,9 +3969,12 @@
+ 					adjust_max_and_nice_len(&max_len,
+ 								&nice_len,
+ 								remaining);
+-					if (max_len >=
+-					    BT_MATCHFINDER_REQUIRED_NBYTES) {
+-						bt_matchfinder_skip_byte(
++					if (!replaying && max_len >= BT_MATCHFINDER_REQUIRED_NBYTES) {
++						if (recording)
++							bt_matchfinder_advance_one_byte(&c->p.n.bt_mf,
++								in_cur_base, in_next - in_cur_base, nice_len, nice_len,
++								c->max_search_depth, next_hashes, NULL, false, &recording, max_len);
++						else bt_matchfinder_skip_byte(
+ 							&c->p.n.bt_mf,
+ 							in_cur_base,
+ 							in_next - in_cur_base,
+@@ -3847,6 +4082,36 @@
+ 			in_block_begin = in_next;
+ 		}
+ 	} while (in_next != in_end && !os->overflow);
++	if (trace_enabled && c->b7_trace.state == 1) {
++		if (recording && in_next == in_end) {
++			c->b7_trace.used = trace_pos;
++			c->b7_trace.only_literals = only_literals;
++			c->b7_trace.state = 2;
++		} else {
++			c->b7_trace.state = 0;
++		}
++	}
++}
++
++/* Specialize the hot loop at compile time. Ordinary fixed/adaptive calls
++ * must not pay a per-byte branch for the optional best-mode trace. */
++static void
++deflate_compress_near_optimal_trace(struct libdeflate_compressor *c,
++    const u8 *in, size_t in_nbytes, struct deflate_output_bitstream *os)
++{
++    deflate_compress_near_optimal_impl(c, in, in_nbytes, os, true);
++}
++static void
++deflate_compress_near_optimal(struct libdeflate_compressor * restrict c,
++    const u8 *in, size_t in_nbytes, struct deflate_output_bitstream *os)
++{
++    if (c->b7_trace.state && c->b7_trace.input == in &&
++        c->b7_trace.input_size == in_nbytes && !c->b7_reference_parser && !c->b7_dictionary_size) {
++        deflate_compress_near_optimal_trace(c, in, in_nbytes, os);
++        return;
++    }
++    c->b7_trace.state = 0;
++    deflate_compress_near_optimal_impl(c, in, in_nbytes, os, false);
+ }
+ 
+ /* Initialize c->p.n.offset_slot_full. */
+@@ -3870,6 +4135,64 @@
+ 
+ #endif /* SUPPORT_NEAR_OPTIMAL_PARSING */
+ 
++/* 7BSA local extension: the near-optimal levels use an identical
++ * allocation and identical static tables. Only these tuning parameters vary.
++ * Do not change the level while a compression call is active. */
++#if SUPPORT_NEAR_OPTIMAL_PARSING
++static void
++sevenbsa_configure_near_optimal(struct libdeflate_compressor *c, int level)
++{
++    c->compression_level = level;
++    c->max_passthrough_size = 55 - (level * 4);
++    c->impl = deflate_compress_near_optimal;
++    switch (level) {
++    case 10:
++        c->max_search_depth = 35;
++        c->nice_match_length = 75;
++        c->p.n.max_optim_passes = 2;
++        c->p.n.min_improvement_to_continue = 32;
++        c->p.n.min_bits_to_use_nonfinal_path = 32;
++        c->p.n.max_len_to_optimize_static_block = 0;
++        break;
++    case 11:
++        c->max_search_depth = 100;
++        c->nice_match_length = 150;
++        c->p.n.max_optim_passes = 4;
++        c->p.n.min_improvement_to_continue = 16;
++        c->p.n.min_bits_to_use_nonfinal_path = 16;
++        c->p.n.max_len_to_optimize_static_block = 1000;
++        break;
++    default: /* level 12 */
++        c->max_search_depth = 300;
++        c->nice_match_length = DEFLATE_MAX_MATCH_LEN;
++        c->p.n.max_optim_passes = 10;
++        c->p.n.min_improvement_to_continue = 1;
++        c->p.n.min_bits_to_use_nonfinal_path = 1;
++        c->p.n.max_len_to_optimize_static_block = 10000;
++        break;
++    }
++}
++#endif
++
++/* Internal static-link integration, not part of upstream libdeflate API.
++ * Returns 1 on success, 0 if a new context is required. */
++int sevenbsa_libdeflate_set_near_optimal_level(struct libdeflate_compressor *c, int level);
++int
++sevenbsa_libdeflate_set_near_optimal_level(struct libdeflate_compressor *c, int level)
++{
++#if SUPPORT_NEAR_OPTIMAL_PARSING
++    if (!c || c->compression_level < 10 || c->compression_level > 12 ||
++        level < 10 || level > 12)
++        return 0;
++    sevenbsa_configure_near_optimal(c, level);
++    return 1;
++#else
++    (void)c;
++    (void)level;
++    return 0;
++#endif
++}
++
+ LIBDEFLATEAPI struct libdeflate_compressor *
+ libdeflate_alloc_compressor_ex(int compression_level,
+ 			       const struct libdeflate_options *options)
+@@ -3911,6 +4234,9 @@
+ 		       options->free_func : libdeflate_default_free_func;
+ 
+ 	c->compression_level = compression_level;
++	c->b7_reference_parser = false;
++	c->b7_dictionary_size = 0;
++	memset(&c->b7_trace, 0, sizeof(c->b7_trace));
+ 
+ 	/*
+ 	 * The higher the compression level, the more we should bother trying to
+@@ -3973,34 +4299,10 @@
+ 		break;
+ #if SUPPORT_NEAR_OPTIMAL_PARSING
+ 	case 10:
+-		c->impl = deflate_compress_near_optimal;
+-		c->max_search_depth = 35;
+-		c->nice_match_length = 75;
+-		c->p.n.max_optim_passes = 2;
+-		c->p.n.min_improvement_to_continue = 32;
+-		c->p.n.min_bits_to_use_nonfinal_path = 32;
+-		c->p.n.max_len_to_optimize_static_block = 0;
+-		deflate_init_offset_slot_full(c);
+-		break;
+ 	case 11:
+-		c->impl = deflate_compress_near_optimal;
+-		c->max_search_depth = 100;
+-		c->nice_match_length = 150;
+-		c->p.n.max_optim_passes = 4;
+-		c->p.n.min_improvement_to_continue = 16;
+-		c->p.n.min_bits_to_use_nonfinal_path = 16;
+-		c->p.n.max_len_to_optimize_static_block = 1000;
+-		deflate_init_offset_slot_full(c);
+-		break;
+ 	case 12:
+ 	default:
+-		c->impl = deflate_compress_near_optimal;
+-		c->max_search_depth = 300;
+-		c->nice_match_length = DEFLATE_MAX_MATCH_LEN;
+-		c->p.n.max_optim_passes = 10;
+-		c->p.n.min_improvement_to_continue = 1;
+-		c->p.n.min_bits_to_use_nonfinal_path = 1;
+-		c->p.n.max_len_to_optimize_static_block = 10000;
++        sevenbsa_configure_near_optimal(c, compression_level);
+ 		deflate_init_offset_slot_full(c);
+ 		break;
+ #endif /* SUPPORT_NEAR_OPTIMAL_PARSING */
+@@ -4042,6 +4344,7 @@
+ 	os.next = out;
+ 	os.end = os.next + out_nbytes_avail;
+ 	os.overflow = false;
++	os.nonfinal_segment = false;
+ 
+ 	/* Call the actual compression function. */
+ 	(*c->impl)(c, in, in_nbytes, &os);
+@@ -4065,6 +4368,121 @@
+ 	return os.next - (u8 *)out;
+ }
+ 
++/* Local static-link test/benchmark controls, not upstream API. */
++void sevenbsa_libdeflate_reference_parser(struct libdeflate_compressor *c, int enabled);
++void sevenbsa_libdeflate_reference_parser(struct libdeflate_compressor *c, int enabled)
++{
++    c->b7_reference_parser = enabled != 0;
++}
++
++/* Local static-link API. Input and workspace MUST remain live and immutable
++ * (except writes by this compressor to the workspace) until end_trace(). */
++int sevenbsa_libdeflate_begin_trace(struct libdeflate_compressor *c,
++    const void *input, size_t input_size, void *workspace, size_t capacity);
++int sevenbsa_libdeflate_begin_trace(struct libdeflate_compressor *c,
++    const void *input, size_t input_size, void *workspace, size_t capacity)
++{
++    memset(&c->b7_trace, 0, sizeof(c->b7_trace));
++#if SUPPORT_NEAR_OPTIMAL_PARSING
++    if (c->compression_level >= 10 && c->compression_level <= 12 &&
++        input && input_size && workspace && capacity >= 2 && !c->b7_reference_parser) {
++        c->b7_trace.input = input;
++        c->b7_trace.input_size = input_size;
++        c->b7_trace.workspace = workspace;
++        c->b7_trace.capacity = capacity;
++        c->b7_trace.state = 1;
++        return 1;
++    }
++#endif
++    return 0;
++}
++/* When every position has no match and all searches are proven independent
++ * of the level, the three near-optimal levels have identical block statistics
++ * and literal streams. Their block flushing (including stored-block choice)
++ * and zlib level hint are also identical. No other candidate can be smaller.
++ * Do not infer this from entropy or from a failed, partial search. */
++int sevenbsa_libdeflate_trace_equivalent(const struct libdeflate_compressor *c);
++int sevenbsa_libdeflate_trace_equivalent(const struct libdeflate_compressor *c)
++{
++    return c->b7_trace.state == 2 && c->b7_trace.only_literals;
++}
++unsigned sevenbsa_libdeflate_end_trace(struct libdeflate_compressor *c);
++unsigned sevenbsa_libdeflate_end_trace(struct libdeflate_compressor *c)
++{
++    unsigned n = c->b7_trace.replays;
++    memset(&c->b7_trace, 0, sizeof(c->b7_trace));
++    return n;
++}
++
++/* Encode a byte-aligned fragment of a single raw DEFLATE stream. Independent
++ * match windows; nonfinal fragments end with an empty stored alignment block.
++ * A caller may concatenate fragments and wrap them in ONE zlib header/trailer. */
++size_t sevenbsa_libdeflate_fragment(struct libdeflate_compressor *c,
++    const void *in, size_t in_nbytes, void *out, size_t capacity, int final);
++size_t sevenbsa_libdeflate_fragment(struct libdeflate_compressor *c,
++    const void *in, size_t in_nbytes, void *out, size_t capacity, int final)
++{
++    struct deflate_output_bitstream os;
++    if (final)
++        return libdeflate_deflate_compress(c, in, in_nbytes, out, capacity);
++    if (in_nbytes <= c->max_passthrough_size) {
++        size_t n = deflate_compress_none(in, in_nbytes, out, capacity);
++        if (n) {
++            size_t last = in_nbytes ? ((in_nbytes - 1) / UINT16_MAX) * (UINT16_MAX + 5u) : 0;
++            ((u8 *)out)[last] &= 0xfe;
++        }
++        return n;
++    }
++    if (capacity < 6) return 0;
++    os.bitbuf = 0;
++    os.bitcount = 0;
++    os.next = out;
++    os.end = os.next + capacity - 6;
++    os.overflow = false;
++    os.nonfinal_segment = true;
++    (*c->impl)(c, in, in_nbytes, &os);
++    if (os.overflow) return 0;
++    ASSERT(os.bitcount <= 7);
++    /* Three zero header bits (nonfinal, stored); pad to byte boundary. */
++    *os.next++ = os.bitbuf;
++    if (os.bitcount > 5) *os.next++ = 0;
++    put_unaligned_le32(0xFFFF0000, os.next);
++    os.next += 4;
++    return os.next - (u8 *)out;
++}
++
++/* Encode the bytes AFTER a contiguous history prefix. The prefix must be
++ * exactly the last history_size bytes already emitted by earlier fragments.
++ * These fragments remain independently schedulable, but may reference the
++ * preceding 32 KiB of the same stream. The caller owns/checks the prefix. */
++size_t sevenbsa_libdeflate_fragment_linked(struct libdeflate_compressor *c,
++    const void *input_with_history, size_t history_size, size_t input_size,
++    void *out, size_t capacity, int final);
++size_t sevenbsa_libdeflate_fragment_linked(struct libdeflate_compressor *c,
++    const void *input_with_history, size_t history_size, size_t input_size,
++    void *out, size_t capacity, int final)
++{
++#if SUPPORT_NEAR_OPTIMAL_PARSING
++    size_t n;
++    if (!c || c->compression_level < 10 || c->compression_level > 12 ||
++        history_size > MATCHFINDER_WINDOW_SIZE || input_size > SIZE_MAX-history_size ||
++        (!input_with_history && (history_size || input_size)))
++        return 0;
++    if (!history_size)
++        return sevenbsa_libdeflate_fragment(c, input_with_history, input_size, out, capacity, final);
++    c->b7_dictionary_size = history_size;
++    n = sevenbsa_libdeflate_fragment(c, (const u8 *)input_with_history + history_size,
++                                       input_size, out, capacity, final);
++    c->b7_dictionary_size = 0;
++    return n;
++#else
++    (void)c; (void)input_with_history; (void)history_size; (void)input_size;
++    (void)out; (void)capacity; (void)final;
++    return 0;
++#endif
++}
++
++
+ LIBDEFLATEAPI void
+ libdeflate_free_compressor(struct libdeflate_compressor *c)
+ {
+diff -ruN libdeflate-1.23/lib/matchfinder_common.h b/libdeflate-1.23/lib/matchfinder_common.h
+--- a/libdeflate-1.23/lib/matchfinder_common.h	2024-12-11 07:30:24.000000000 +0100
++++ b/libdeflate-1.23/lib/matchfinder_common.h	2026-12-07 05:30:52.293855920 +0100
+@@ -175,6 +175,10 @@
+  * Return the number of bytes at @matchptr that match the bytes at @strptr, up
+  * to a maximum of @max_len.  Initially, @start_len bytes are matched.
+  */
++#if defined(__x86_64__) && defined(__SSE2__) && !defined(B7_DISABLE_DEFLATE_MATCH_SIMD)
++#  include <emmintrin.h>
++#  define B7_DEFLATE_MATCH_SIMD 1
++#endif
+ static forceinline unsigned
+ lz_extend(const u8 * const strptr, const u8 * const matchptr,
+ 	  const unsigned start_len, const unsigned max_len)
+@@ -193,10 +197,22 @@
+ 				goto word_differs;			\
+ 			len += WORDBYTES;				\
+ 
++#if defined(B7_DEFLATE_MATCH_SIMD)
++            /* Keep the common short-mismatch path in scalar registers. */
++            COMPARE_WORD_STEP
++            while (max_len-len >= 16) {
++                __m128i a = _mm_loadu_si128((const __m128i_u*)&strptr[len]);
++                __m128i b = _mm_loadu_si128((const __m128i_u*)&matchptr[len]);
++                unsigned eq = (unsigned)_mm_movemask_epi8(_mm_cmpeq_epi8(a,b));
++                if (eq != 0xffffu) return len+(unsigned)__builtin_ctz(eq ^ 0xffffu);
++                len += 16;
++            }
++#else
+ 			COMPARE_WORD_STEP
+ 			COMPARE_WORD_STEP
+ 			COMPARE_WORD_STEP
+ 			COMPARE_WORD_STEP
++#endif
+ 		#undef COMPARE_WORD_STEP
+ 		}
+ 

@@ -1,0 +1,1142 @@
+[
+  {
+    "version": 103,
+    "folder": "fonts",
+    "ext": "fnt",
+    "flags": 128
+  },
+  {
+    "version": 103,
+    "folder": "fonts",
+    "ext": "txt",
+    "flags": 128
+  },
+  {
+    "version": 103,
+    "folder": "fonts",
+    "ext": "xml",
+    "flags": 132
+  },
+  {
+    "version": 103,
+    "folder": "foo/meshes",
+    "ext": "txt",
+    "flags": 256
+  },
+  {
+    "version": 103,
+    "folder": "interface",
+    "ext": "swf",
+    "flags": 256
+  },
+  {
+    "version": 103,
+    "folder": "interface",
+    "ext": "txt",
+    "flags": 256
+  },
+  {
+    "version": 103,
+    "folder": "lodsettings",
+    "ext": "txt",
+    "flags": 257
+  },
+  {
+    "version": 103,
+    "folder": "lodsettings",
+    "ext": "xml",
+    "flags": 261
+  },
+  {
+    "version": 103,
+    "folder": "menus",
+    "ext": "nif",
+    "flags": 32
+  },
+  {
+    "version": 103,
+    "folder": "menus",
+    "ext": "txt",
+    "flags": 32
+  },
+  {
+    "version": 103,
+    "folder": "menus",
+    "ext": "wav",
+    "flags": 32
+  },
+  {
+    "version": 103,
+    "folder": "menus",
+    "ext": "xml",
+    "flags": 36
+  },
+  {
+    "version": 103,
+    "folder": "meshes",
+    "ext": "dds",
+    "flags": 1
+  },
+  {
+    "version": 103,
+    "folder": "meshes",
+    "ext": "txt",
+    "flags": 1
+  },
+  {
+    "version": 103,
+    "folder": "meshes",
+    "ext": "xml",
+    "flags": 5
+  },
+  {
+    "version": 103,
+    "folder": "meshesish",
+    "ext": "txt",
+    "flags": 256
+  },
+  {
+    "version": 103,
+    "folder": "misc",
+    "ext": "bgsm",
+    "flags": 256
+  },
+  {
+    "version": 103,
+    "folder": "misc",
+    "ext": "bik",
+    "flags": 256
+  },
+  {
+    "version": 103,
+    "folder": "misc",
+    "ext": "bmp",
+    "flags": 256
+  },
+  {
+    "version": 103,
+    "folder": "misc",
+    "ext": "dat",
+    "flags": 256
+  },
+  {
+    "version": 103,
+    "folder": "misc",
+    "ext": "dds",
+    "flags": 2
+  },
+  {
+    "version": 103,
+    "folder": "misc",
+    "ext": "dlstrings",
+    "flags": 256
+  },
+  {
+    "version": 103,
+    "folder": "misc",
+    "ext": "fnt",
+    "flags": 128
+  },
+  {
+    "version": 103,
+    "folder": "misc",
+    "ext": "fuz",
+    "flags": 16
+  },
+  {
+    "version": 103,
+    "folder": "misc",
+    "ext": "hkx",
+    "flags": 1
+  },
+  {
+    "version": 103,
+    "folder": "misc",
+    "ext": "ilstrings",
+    "flags": 256
+  },
+  {
+    "version": 103,
+    "folder": "misc",
+    "ext": "jpg",
+    "flags": null
+  },
+  {
+    "version": 103,
+    "folder": "misc",
+    "ext": "kf",
+    "flags": 1
+  },
+  {
+    "version": 103,
+    "folder": "misc",
+    "ext": "lip",
+    "flags": 16
+  },
+  {
+    "version": 103,
+    "folder": "misc",
+    "ext": "mp3",
+    "flags": 16
+  },
+  {
+    "version": 103,
+    "folder": "misc",
+    "ext": "nif",
+    "flags": 1
+  },
+  {
+    "version": 103,
+    "folder": "misc",
+    "ext": "noext",
+    "flags": 256
+  },
+  {
+    "version": 103,
+    "folder": "misc",
+    "ext": "ogg",
+    "flags": 16
+  },
+  {
+    "version": 103,
+    "folder": "misc",
+    "ext": "pex",
+    "flags": 256
+  },
+  {
+    "version": 103,
+    "folder": "misc",
+    "ext": "png",
+    "flags": 2
+  },
+  {
+    "version": 103,
+    "folder": "misc",
+    "ext": "psc",
+    "flags": 256
+  },
+  {
+    "version": 103,
+    "folder": "misc",
+    "ext": "seq",
+    "flags": 256
+  },
+  {
+    "version": 103,
+    "folder": "misc",
+    "ext": "spt",
+    "flags": 64
+  },
+  {
+    "version": 103,
+    "folder": "misc",
+    "ext": "strings",
+    "flags": 256
+  },
+  {
+    "version": 103,
+    "folder": "misc",
+    "ext": "swf",
+    "flags": 256
+  },
+  {
+    "version": 103,
+    "folder": "misc",
+    "ext": "tex",
+    "flags": 128
+  },
+  {
+    "version": 103,
+    "folder": "misc",
+    "ext": "tga",
+    "flags": 2
+  },
+  {
+    "version": 103,
+    "folder": "misc",
+    "ext": "txt",
+    "flags": 256
+  },
+  {
+    "version": 103,
+    "folder": "misc",
+    "ext": "wav",
+    "flags": 16
+  },
+  {
+    "version": 103,
+    "folder": "misc",
+    "ext": "xml",
+    "flags": 36
+  },
+  {
+    "version": 103,
+    "folder": "misc",
+    "ext": "xwm",
+    "flags": 16
+  },
+  {
+    "version": 103,
+    "folder": "music",
+    "ext": "txt",
+    "flags": 256
+  },
+  {
+    "version": 103,
+    "folder": "scripts",
+    "ext": "txt",
+    "flags": 256
+  },
+  {
+    "version": 103,
+    "folder": "shaders",
+    "ext": "txt",
+    "flags": 256
+  },
+  {
+    "version": 103,
+    "folder": "sound",
+    "ext": "nif",
+    "flags": 8
+  },
+  {
+    "version": 103,
+    "folder": "sound",
+    "ext": "txt",
+    "flags": 8
+  },
+  {
+    "version": 103,
+    "folder": "sound",
+    "ext": "wav",
+    "flags": 8
+  },
+  {
+    "version": 103,
+    "folder": "sound",
+    "ext": "xml",
+    "flags": 12
+  },
+  {
+    "version": 103,
+    "folder": "sound/fx",
+    "ext": "txt",
+    "flags": 8
+  },
+  {
+    "version": 103,
+    "folder": "sound/fx",
+    "ext": "wav",
+    "flags": 8
+  },
+  {
+    "version": 103,
+    "folder": "sound/voice",
+    "ext": "fuz",
+    "flags": 16
+  },
+  {
+    "version": 103,
+    "folder": "sound/voice",
+    "ext": "txt",
+    "flags": 16
+  },
+  {
+    "version": 103,
+    "folder": "sound/voice",
+    "ext": "xml",
+    "flags": 20
+  },
+  {
+    "version": 103,
+    "folder": "strings",
+    "ext": "txt",
+    "flags": 256
+  },
+  {
+    "version": 103,
+    "folder": "textures",
+    "ext": "bmp",
+    "flags": 2
+  },
+  {
+    "version": 103,
+    "folder": "textures",
+    "ext": "nif",
+    "flags": 2
+  },
+  {
+    "version": 103,
+    "folder": "textures",
+    "ext": "tex",
+    "flags": 2
+  },
+  {
+    "version": 103,
+    "folder": "textures",
+    "ext": "txt",
+    "flags": 2
+  },
+  {
+    "version": 103,
+    "folder": "textures",
+    "ext": "xml",
+    "flags": 6
+  },
+  {
+    "version": 103,
+    "folder": "textures/lod",
+    "ext": "txt",
+    "flags": 2
+  },
+  {
+    "version": 103,
+    "folder": "trees",
+    "ext": "txt",
+    "flags": 64
+  },
+  {
+    "version": 103,
+    "folder": "trees",
+    "ext": "xml",
+    "flags": 68
+  },
+  {
+    "version": 103,
+    "folder": "video",
+    "ext": "txt",
+    "flags": 256
+  },
+  {
+    "version": 104,
+    "folder": "fonts",
+    "ext": "fnt",
+    "flags": 0
+  },
+  {
+    "version": 104,
+    "folder": "fonts",
+    "ext": "txt",
+    "flags": 0
+  },
+  {
+    "version": 104,
+    "folder": "foo/meshes",
+    "ext": "txt",
+    "flags": 256
+  },
+  {
+    "version": 104,
+    "folder": "interface",
+    "ext": "swf",
+    "flags": 256
+  },
+  {
+    "version": 104,
+    "folder": "interface",
+    "ext": "txt",
+    "flags": 256
+  },
+  {
+    "version": 104,
+    "folder": "lodsettings",
+    "ext": "txt",
+    "flags": 257
+  },
+  {
+    "version": 104,
+    "folder": "menus",
+    "ext": "nif",
+    "flags": 0
+  },
+  {
+    "version": 104,
+    "folder": "menus",
+    "ext": "txt",
+    "flags": 0
+  },
+  {
+    "version": 104,
+    "folder": "menus",
+    "ext": "wav",
+    "flags": 0
+  },
+  {
+    "version": 104,
+    "folder": "menus",
+    "ext": "xml",
+    "flags": 0
+  },
+  {
+    "version": 104,
+    "folder": "meshes",
+    "ext": "dds",
+    "flags": 1
+  },
+  {
+    "version": 104,
+    "folder": "meshes",
+    "ext": "txt",
+    "flags": 1
+  },
+  {
+    "version": 104,
+    "folder": "meshesish",
+    "ext": "txt",
+    "flags": 256
+  },
+  {
+    "version": 104,
+    "folder": "misc",
+    "ext": "bgsm",
+    "flags": 256
+  },
+  {
+    "version": 104,
+    "folder": "misc",
+    "ext": "bik",
+    "flags": 256
+  },
+  {
+    "version": 104,
+    "folder": "misc",
+    "ext": "bmp",
+    "flags": 256
+  },
+  {
+    "version": 104,
+    "folder": "misc",
+    "ext": "dat",
+    "flags": 256
+  },
+  {
+    "version": 104,
+    "folder": "misc",
+    "ext": "dds",
+    "flags": 2
+  },
+  {
+    "version": 104,
+    "folder": "misc",
+    "ext": "dlstrings",
+    "flags": 256
+  },
+  {
+    "version": 104,
+    "folder": "misc",
+    "ext": "fnt",
+    "flags": 0
+  },
+  {
+    "version": 104,
+    "folder": "misc",
+    "ext": "fuz",
+    "flags": 24
+  },
+  {
+    "version": 104,
+    "folder": "misc",
+    "ext": "hkx",
+    "flags": 1
+  },
+  {
+    "version": 104,
+    "folder": "misc",
+    "ext": "ilstrings",
+    "flags": 256
+  },
+  {
+    "version": 104,
+    "folder": "misc",
+    "ext": "jpg",
+    "flags": null
+  },
+  {
+    "version": 104,
+    "folder": "misc",
+    "ext": "kf",
+    "flags": 1
+  },
+  {
+    "version": 104,
+    "folder": "misc",
+    "ext": "lip",
+    "flags": 24
+  },
+  {
+    "version": 104,
+    "folder": "misc",
+    "ext": "mp3",
+    "flags": 24
+  },
+  {
+    "version": 104,
+    "folder": "misc",
+    "ext": "nif",
+    "flags": 1
+  },
+  {
+    "version": 104,
+    "folder": "misc",
+    "ext": "noext",
+    "flags": 256
+  },
+  {
+    "version": 104,
+    "folder": "misc",
+    "ext": "ogg",
+    "flags": 24
+  },
+  {
+    "version": 104,
+    "folder": "misc",
+    "ext": "pex",
+    "flags": 256
+  },
+  {
+    "version": 104,
+    "folder": "misc",
+    "ext": "png",
+    "flags": 2
+  },
+  {
+    "version": 104,
+    "folder": "misc",
+    "ext": "psc",
+    "flags": 256
+  },
+  {
+    "version": 104,
+    "folder": "misc",
+    "ext": "seq",
+    "flags": 256
+  },
+  {
+    "version": 104,
+    "folder": "misc",
+    "ext": "spt",
+    "flags": 64
+  },
+  {
+    "version": 104,
+    "folder": "misc",
+    "ext": "strings",
+    "flags": 256
+  },
+  {
+    "version": 104,
+    "folder": "misc",
+    "ext": "swf",
+    "flags": 256
+  },
+  {
+    "version": 104,
+    "folder": "misc",
+    "ext": "tex",
+    "flags": 0
+  },
+  {
+    "version": 104,
+    "folder": "misc",
+    "ext": "tga",
+    "flags": 2
+  },
+  {
+    "version": 104,
+    "folder": "misc",
+    "ext": "txt",
+    "flags": 256
+  },
+  {
+    "version": 104,
+    "folder": "misc",
+    "ext": "wav",
+    "flags": 24
+  },
+  {
+    "version": 104,
+    "folder": "misc",
+    "ext": "xml",
+    "flags": 0
+  },
+  {
+    "version": 104,
+    "folder": "misc",
+    "ext": "xwm",
+    "flags": 24
+  },
+  {
+    "version": 104,
+    "folder": "music",
+    "ext": "txt",
+    "flags": 256
+  },
+  {
+    "version": 104,
+    "folder": "scripts",
+    "ext": "txt",
+    "flags": 256
+  },
+  {
+    "version": 104,
+    "folder": "shaders",
+    "ext": "txt",
+    "flags": 256
+  },
+  {
+    "version": 104,
+    "folder": "sound",
+    "ext": "nif",
+    "flags": 24
+  },
+  {
+    "version": 104,
+    "folder": "sound",
+    "ext": "txt",
+    "flags": 24
+  },
+  {
+    "version": 104,
+    "folder": "sound",
+    "ext": "wav",
+    "flags": 24
+  },
+  {
+    "version": 104,
+    "folder": "sound/fx",
+    "ext": "txt",
+    "flags": 24
+  },
+  {
+    "version": 104,
+    "folder": "sound/fx",
+    "ext": "wav",
+    "flags": 24
+  },
+  {
+    "version": 104,
+    "folder": "sound/voice",
+    "ext": "fuz",
+    "flags": 24
+  },
+  {
+    "version": 104,
+    "folder": "sound/voice",
+    "ext": "txt",
+    "flags": 24
+  },
+  {
+    "version": 104,
+    "folder": "strings",
+    "ext": "txt",
+    "flags": 256
+  },
+  {
+    "version": 104,
+    "folder": "textures",
+    "ext": "bmp",
+    "flags": 2
+  },
+  {
+    "version": 104,
+    "folder": "textures",
+    "ext": "nif",
+    "flags": 2
+  },
+  {
+    "version": 104,
+    "folder": "textures",
+    "ext": "tex",
+    "flags": 2
+  },
+  {
+    "version": 104,
+    "folder": "textures",
+    "ext": "txt",
+    "flags": 2
+  },
+  {
+    "version": 104,
+    "folder": "textures/lod",
+    "ext": "txt",
+    "flags": 2
+  },
+  {
+    "version": 104,
+    "folder": "trees",
+    "ext": "txt",
+    "flags": 64
+  },
+  {
+    "version": 104,
+    "folder": "video",
+    "ext": "txt",
+    "flags": 256
+  },
+  {
+    "version": 105,
+    "folder": "fonts",
+    "ext": "fnt",
+    "flags": 0
+  },
+  {
+    "version": 105,
+    "folder": "fonts",
+    "ext": "txt",
+    "flags": 0
+  },
+  {
+    "version": 105,
+    "folder": "foo/meshes",
+    "ext": "txt",
+    "flags": 0
+  },
+  {
+    "version": 105,
+    "folder": "interface",
+    "ext": "swf",
+    "flags": 0
+  },
+  {
+    "version": 105,
+    "folder": "interface",
+    "ext": "txt",
+    "flags": 0
+  },
+  {
+    "version": 105,
+    "folder": "lodsettings",
+    "ext": "txt",
+    "flags": 1
+  },
+  {
+    "version": 105,
+    "folder": "menus",
+    "ext": "nif",
+    "flags": 0
+  },
+  {
+    "version": 105,
+    "folder": "menus",
+    "ext": "txt",
+    "flags": 0
+  },
+  {
+    "version": 105,
+    "folder": "menus",
+    "ext": "wav",
+    "flags": 0
+  },
+  {
+    "version": 105,
+    "folder": "menus",
+    "ext": "xml",
+    "flags": 0
+  },
+  {
+    "version": 105,
+    "folder": "meshes",
+    "ext": "dds",
+    "flags": 1
+  },
+  {
+    "version": 105,
+    "folder": "meshes",
+    "ext": "txt",
+    "flags": 1
+  },
+  {
+    "version": 105,
+    "folder": "meshesish",
+    "ext": "txt",
+    "flags": 0
+  },
+  {
+    "version": 105,
+    "folder": "misc",
+    "ext": "bgsm",
+    "flags": 0
+  },
+  {
+    "version": 105,
+    "folder": "misc",
+    "ext": "bik",
+    "flags": 0
+  },
+  {
+    "version": 105,
+    "folder": "misc",
+    "ext": "bmp",
+    "flags": 0
+  },
+  {
+    "version": 105,
+    "folder": "misc",
+    "ext": "dat",
+    "flags": 0
+  },
+  {
+    "version": 105,
+    "folder": "misc",
+    "ext": "dds",
+    "flags": 2
+  },
+  {
+    "version": 105,
+    "folder": "misc",
+    "ext": "dlstrings",
+    "flags": 0
+  },
+  {
+    "version": 105,
+    "folder": "misc",
+    "ext": "fnt",
+    "flags": 0
+  },
+  {
+    "version": 105,
+    "folder": "misc",
+    "ext": "fuz",
+    "flags": 16
+  },
+  {
+    "version": 105,
+    "folder": "misc",
+    "ext": "hkx",
+    "flags": 1
+  },
+  {
+    "version": 105,
+    "folder": "misc",
+    "ext": "ilstrings",
+    "flags": 0
+  },
+  {
+    "version": 105,
+    "folder": "misc",
+    "ext": "jpg",
+    "flags": null
+  },
+  {
+    "version": 105,
+    "folder": "misc",
+    "ext": "kf",
+    "flags": 1
+  },
+  {
+    "version": 105,
+    "folder": "misc",
+    "ext": "lip",
+    "flags": 16
+  },
+  {
+    "version": 105,
+    "folder": "misc",
+    "ext": "mp3",
+    "flags": 16
+  },
+  {
+    "version": 105,
+    "folder": "misc",
+    "ext": "nif",
+    "flags": 1
+  },
+  {
+    "version": 105,
+    "folder": "misc",
+    "ext": "noext",
+    "flags": 0
+  },
+  {
+    "version": 105,
+    "folder": "misc",
+    "ext": "ogg",
+    "flags": 16
+  },
+  {
+    "version": 105,
+    "folder": "misc",
+    "ext": "pex",
+    "flags": 0
+  },
+  {
+    "version": 105,
+    "folder": "misc",
+    "ext": "png",
+    "flags": 2
+  },
+  {
+    "version": 105,
+    "folder": "misc",
+    "ext": "psc",
+    "flags": 0
+  },
+  {
+    "version": 105,
+    "folder": "misc",
+    "ext": "seq",
+    "flags": 0
+  },
+  {
+    "version": 105,
+    "folder": "misc",
+    "ext": "spt",
+    "flags": 64
+  },
+  {
+    "version": 105,
+    "folder": "misc",
+    "ext": "strings",
+    "flags": 0
+  },
+  {
+    "version": 105,
+    "folder": "misc",
+    "ext": "swf",
+    "flags": 0
+  },
+  {
+    "version": 105,
+    "folder": "misc",
+    "ext": "tex",
+    "flags": 0
+  },
+  {
+    "version": 105,
+    "folder": "misc",
+    "ext": "tga",
+    "flags": 2
+  },
+  {
+    "version": 105,
+    "folder": "misc",
+    "ext": "txt",
+    "flags": 0
+  },
+  {
+    "version": 105,
+    "folder": "misc",
+    "ext": "wav",
+    "flags": 16
+  },
+  {
+    "version": 105,
+    "folder": "misc",
+    "ext": "xml",
+    "flags": 0
+  },
+  {
+    "version": 105,
+    "folder": "misc",
+    "ext": "xwm",
+    "flags": 16
+  },
+  {
+    "version": 105,
+    "folder": "music",
+    "ext": "txt",
+    "flags": 0
+  },
+  {
+    "version": 105,
+    "folder": "scripts",
+    "ext": "txt",
+    "flags": 0
+  },
+  {
+    "version": 105,
+    "folder": "shaders",
+    "ext": "txt",
+    "flags": 0
+  },
+  {
+    "version": 105,
+    "folder": "sound",
+    "ext": "nif",
+    "flags": 8
+  },
+  {
+    "version": 105,
+    "folder": "sound",
+    "ext": "txt",
+    "flags": 8
+  },
+  {
+    "version": 105,
+    "folder": "sound",
+    "ext": "wav",
+    "flags": 8
+  },
+  {
+    "version": 105,
+    "folder": "sound/fx",
+    "ext": "txt",
+    "flags": 8
+  },
+  {
+    "version": 105,
+    "folder": "sound/fx",
+    "ext": "wav",
+    "flags": 8
+  },
+  {
+    "version": 105,
+    "folder": "sound/voice",
+    "ext": "fuz",
+    "flags": 16
+  },
+  {
+    "version": 105,
+    "folder": "sound/voice",
+    "ext": "txt",
+    "flags": 16
+  },
+  {
+    "version": 105,
+    "folder": "strings",
+    "ext": "txt",
+    "flags": 0
+  },
+  {
+    "version": 105,
+    "folder": "textures",
+    "ext": "bmp",
+    "flags": 2
+  },
+  {
+    "version": 105,
+    "folder": "textures",
+    "ext": "nif",
+    "flags": 2
+  },
+  {
+    "version": 105,
+    "folder": "textures",
+    "ext": "tex",
+    "flags": 2
+  },
+  {
+    "version": 105,
+    "folder": "textures",
+    "ext": "txt",
+    "flags": 2
+  },
+  {
+    "version": 105,
+    "folder": "textures/lod",
+    "ext": "txt",
+    "flags": 2
+  },
+  {
+    "version": 105,
+    "folder": "trees",
+    "ext": "txt",
+    "flags": 64
+  },
+  {
+    "version": 105,
+    "folder": "video",
+    "ext": "txt",
+    "flags": 0
+  }
+]

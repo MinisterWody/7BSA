@@ -1,0 +1,32 @@
+diff -ruN lz4-1.10.0/lib/lz4.c b/lz4-1.10.0/lib/lz4.c
+--- a/lz4-1.10.0/lib/lz4.c	2024-07-21 19:29:49.000000000 +0200
++++ b/lz4-1.10.0/lib/lz4.c	2026-12-07 06:57:09.365036999 +0100
+@@ -675,6 +675,12 @@
+ }
+ 
+ 
++/* 7BSA: compare 16 bytes at once after the first matched word.
++ * SSE2 is baseline on x86-64; no new CPU requirement, no overread. */
++#if defined(__x86_64__) && defined(__SSE2__) && !defined(B7_DISABLE_LZ4_MATCH_SIMD)
++#  include <emmintrin.h>
++#  define B7_LZ4_MATCH_SIMD 1
++#endif
+ #define STEPSIZE sizeof(reg_t)
+ LZ4_FORCE_INLINE
+ unsigned LZ4_count(const BYTE* pIn, const BYTE* pMatch, const BYTE* pInLimit)
+@@ -689,6 +695,15 @@
+             return LZ4_NbCommonBytes(diff);
+     }   }
+ 
++#if defined(B7_LZ4_MATCH_SIMD)
++    while (pInLimit-pIn >= 16) {
++        __m128i const a = _mm_loadu_si128((const __m128i_u*)pIn);
++        __m128i const b = _mm_loadu_si128((const __m128i_u*)pMatch);
++        unsigned const eq = (unsigned)_mm_movemask_epi8(_mm_cmpeq_epi8(a,b));
++        if (eq != 0xffffu) return (unsigned)(pIn-pStart) + (unsigned)__builtin_ctz(eq ^ 0xffffu);
++        pIn += 16; pMatch += 16;
++    }
++#endif
+     while (likely(pIn < pInLimit-(STEPSIZE-1))) {
+         reg_t const diff = LZ4_read_ARCH(pMatch) ^ LZ4_read_ARCH(pIn);
+         if (!diff) { pIn+=STEPSIZE; pMatch+=STEPSIZE; continue; }
