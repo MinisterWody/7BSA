@@ -14,6 +14,15 @@ It's a single DLL. You don't need a patched 7-Zip, a separate app or a runtime i
 | Fallout 4 next-gen | BA2 v7 / v8 | ✓ | updates keep v7/v8 |
 | Starfield | BA2 v2 / v3 | ✓ | ✓ |
 
+Synthetic 670 MiB Fallout 4 mod (1,040 files + 255 DDS). 7-Zip 26.06 + 7BSA 1.0 vs BSArch 1.1. Median of 3 runs, lower is better. "Defaults" = Add to Archive level 5, all threads; "BSArch's codec" = m=libdeflate ld=12.
+| Task                     | BSArch 1.1         | 7BSA (defaults)            | 7BSA (BSArch's codec)        |
+|--------------------------|--------------------|----------------------------|------------------------------|
+| Pack Main (346 MiB)      | 46.6 s · 129.0 MiB | 10.1 s · 135.5 MiB (+5%)   | 55.7 s · 129.0 MiB (same)    |
+| Pack Textures (323 MiB)  | 28.4 s · 138.8 MiB | 7.9 s · 140.7 MiB (+1.4%)  | 28.9 s · 138.7 MiB (−0.1%)   |
+| Extract Main             | 4.5 s              | 4.6 s                      | –                            |
+| Extract Textures         | 5.0 s              | 3.8 s                      | –                            |
+
+
 ## Install
 
 1. Close 7-Zip.
