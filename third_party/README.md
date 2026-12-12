@@ -1,11 +1,18 @@
 # Vendored third-party code
 
-| Directory | Upstream | License |
-|---|---|---|
-| `libdeflate-1.23/` | https://github.com/ebiggers/libdeflate/releases/tag/v1.23 | MIT (`COPYING`) |
-| `lz4-1.10.0/` | https://github.com/lz4/lz4/releases/tag/v1.10.0 | BSD-2-Clause for `lib/` (`lib/LICENSE`) |
+| Directory | Upstream | License | Used for |
+|---|---|---|---|
+| `zlib-1.3.1/` | https://github.com/madler/zlib/releases/tag/v1.3.1 | zlib (`LICENSE`) | everything (unmodified) |
+| `upstream/libdeflate-1.24/` | https://github.com/ebiggers/libdeflate/releases/tag/v1.24 | MIT (`COPYING`) | BSArch packer, every compression level (unmodified) |
+| `upstream/lz4-1.10.0/` | https://github.com/lz4/lz4/releases/tag/v1.10.0 | BSD-2-Clause (`lib/LICENSE`) | BSArch packer, every compression level (unmodified) |
+| `libdeflate-1.23/` | https://github.com/ebiggers/libdeflate/releases/tag/v1.23 | MIT (`COPYING`) | 7BSA's own compressor, for the tuning options (patched) |
+| `lz4-1.10.0/` | https://github.com/lz4/lz4/releases/tag/v1.10.0 | BSD-2-Clause for `lib/` (`lib/LICENSE`) | 7BSA's own compressor, for the tuning options, and reading (patched) |
 
-Both trees match the upstream release tarballs, apart from the changes below. `patches/` holds the exact diffs against the tarballs. CMake compiles the sources directly; the upstream build files are kept unmodified but are not used.
+The directories hold the upstream release files. CMake compiles the sources directly; upstream build files are not used.
+
+`zlib-1.3.1/` and everything in `upstream/` are unmodified: they are the library versions BSArch v1.1 links (Delphi's zlib 1.3.1, libdeflate 1.24, LZ4 1.10.0), so 7BSA's default output is produced by exactly the same code. CMake compiles the `upstream/` copies with `upstream/bsarch_prefix.h` force-included, which gives all their symbols a `bsarch_` prefix so they can be linked next to the patched copies. The source files themselves are untouched.
+
+`libdeflate-1.23/` and `lz4-1.10.0/` carry the changes below; `patches/` holds the exact diffs against the release tarballs. They are used only by 7BSA's own compressor (the tuning options in Parameters) and by reading.
 
 ## libdeflate (`patches/libdeflate-1.23.patch`)
 

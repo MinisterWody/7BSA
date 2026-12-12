@@ -20,7 +20,7 @@ jobs:
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y cmake ninja-build g++ zlib1g-dev
+          sudo apt-get install -y cmake ninja-build g++
           python -m pip install -r tests/requirements.txt
       - name: Build
         run: |
@@ -43,7 +43,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y cmake ninja-build g++-mingw-w64-x86-64-posix gcc-mingw-w64-x86-64-posix \
-                                  libz-mingw-w64-dev wine64 7zip python3
+                                  wine64 7zip python3
       - name: Build 7BSA.dll
         run: |
           cmake -S . -B build-win -G Ninja -DCMAKE_TOOLCHAIN_FILE=cmake/mingw-w64-x86_64.cmake \
@@ -61,14 +61,7 @@ jobs:
       - name: Package
         run: |
           VERSION=$(sed -n 's/^project(SevenBSA VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
-          mkdir -p dist/7BSA/Formats/7BSA-licenses
-          cp build-win/7BSA.dll plugin/7BSA.ini dist/7BSA/Formats/
-          cp LICENSE dist/7BSA/Formats/7BSA-licenses/7BSA-LGPL-2.1.txt
-          cp third_party/libdeflate-1.23/COPYING dist/7BSA/Formats/7BSA-licenses/libdeflate.txt
-          cp third_party/lz4-1.10.0/lib/LICENSE dist/7BSA/Formats/7BSA-licenses/lz4.txt
-          cp THIRD_PARTY_NOTICES.md dist/7BSA/Formats/7BSA-licenses/
-          cp README.md dist/7BSA/README.md
-          (cd dist/7BSA && 7z a -tzip "../7BSA-${VERSION}.zip" Formats README.md)
+          python3 scripts/make_release.py build-win/7BSA.dll "dist/7BSA-${VERSION}.zip"
           echo "VERSION=${VERSION}" >> "$GITHUB_ENV"
       - uses: actions/upload-artifact@v4
         with:
