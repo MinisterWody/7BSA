@@ -1,5 +1,7 @@
 #pragma once
 
+#include "bsarch_dds.hpp"
+
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -93,13 +95,16 @@ struct Dx10Entry {
     std::uint8_t dxgi_format = 0;
     std::uint8_t flags = 0;
     std::uint8_t tile_mode = 0;
+    bool xbox = false; // BSArch treats textures in archives named "*_xbox.*" as Xbox textures
     std::vector<Dx10Chunk> chunks;
 
     bool cubemap() const noexcept { return (flags & 0x01u) != 0; }
-    // Bethesda BA2 stores image data without a DDS header. We reconstruct a
-    // canonical DDS + DDS_HEADER_DXT10 (148 bytes total) on extraction.
+    // Bethesda BA2 stores image data without a DDS header. Extraction writes the header BSArch
+    // writes: 128 bytes for the formats a legacy DDS header can describe, else 148 bytes with the
+    // DX10 extension (see bsarch_dds.hpp).
+    std::uint64_t header_size() const noexcept { return bsarch_dds::unpack_header_size(dxgi_format, xbox); }
     std::uint64_t reconstructed_size() const noexcept {
-        std::uint64_t n = 148;
+        std::uint64_t n = header_size();
         for (const auto& c : chunks) n += c.unpacked_size;
         return n;
     }
@@ -115,6 +120,9 @@ struct Dx10Entry {
     }
 };
 
+// The DDS header unpacking writes in front of a DX10 texture (BSArch's TwbDDS.SetUpHeader).
+std::vector<std::uint8_t> dx10_unpack_header(const Dx10Entry& e);
+
 class Ba2Dx10Archive {
 public:
     static Ba2Dx10Archive open(RandomAccessReader& reader);
@@ -122,6 +130,11 @@ public:
     std::uint32_t version() const noexcept { return version_; }
     std::uint64_t name_table_offset() const noexcept { return name_table_offset_; }
     const std::vector<Dx10Entry>& entries() const noexcept { return entries_; }
+    // BSArch unpacks the textures of an archive whose file name contains "_xbox." with an Xbox
+    // DDS header (TwbBSFileEntry.IsXbox); the caller knows the file name.
+    void set_xbox(bool xbox) noexcept {
+        for (auto& e : entries_) e.xbox = xbox;
+    }
 
     // Reconstructs a valid DDS stream without transcoding the texture payload.
     void extract(RandomAccessReader& reader, std::size_t index, SequentialWriter& out,

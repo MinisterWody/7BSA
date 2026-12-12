@@ -28,8 +28,9 @@ def compare(out, exp, texture):
         name = f.relative_to(out).as_posix()
         payload = b
         if texture:
-            assert b[:4] == b"DDS " and b[84:88] == b"DX10"
-            payload = b[148:]
+            # BSArch's DDS header: 128 bytes for legacy-describable formats, 148 with DX10.
+            assert b[:4] == b"DDS "
+            payload = b[148 if b[84:88] == b"DX10" else 128 :]
         files[name] = (len(payload), digest(payload), len(b), digest(b))
     assert {k: v[:2] for k, v in files.items()} == {
         k: (v["payload_size"], v["payload_sha256"]) for k, v in exp.items()

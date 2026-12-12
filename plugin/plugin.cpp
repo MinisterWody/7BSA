@@ -11,6 +11,9 @@
 
 #include "ba2_core.hpp"
 #include "bsa_core.hpp"
+#include "bsarch_names.hpp"
+#include "bsarch_pack.hpp"
+#include "bsarch_stored.hpp"
 #include "parallel_extract.hpp"
 #include "path_encoding.hpp"
 #include <map>
@@ -30,6 +33,121 @@
 
 using namespace sevenbsa;
 
+// ---------------------------------------------------------------------------------------------
+// 7BSA error codes. 7-Zip shows a plugin failure only as an HRESULT: Windows has no text for
+// these (the customer bit 0x20000000 is set), so 7-Zip prints them as "Error #A7BA00xx", which
+// is searchable. Keep in sync with the "Error codes" table in README.md; never reuse a number.
+namespace sevenbsa_error {
+constexpr HRESULT Make(unsigned code) {
+    return static_cast<HRESULT>(0xA7BA0000u | code);
+}
+constexpr HRESULT NotDds = Make(0x01);              // non-.dds file added to a texture archive
+constexpr HRESULT BadDds = Make(0x02);              // .dds that a texture archive cannot store
+constexpr HRESULT NothingToPack = Make(0x03);       // Main/Textures split left no files
+constexpr HRESULT InvalidName = Make(0x04);         // path not storable (encoding, reserved name...)
+constexpr HRESULT PathConflict = Make(0x05);        // duplicate / case-only / file-vs-folder clash
+constexpr HRESULT ArchiveTooLarge = Make(0x06);     // archive exceeds the format's limits
+constexpr HRESULT FileTooLarge = Make(0x07);        // one file exceeds the format's limits
+constexpr HRESULT NameTooLong = Make(0x08);         // path longer than the format allows
+constexpr HRESULT SourceChanged = Make(0x09);       // a source file changed while packing
+constexpr HRESULT TempFileError = Make(0x0A);       // temporary file could not be created/used
+constexpr HRESULT LibdeflateLimit = Make(0x0B);     // file too large for m=libdeflate's ceiling
+constexpr HRESULT CodecNotForArchive = Make(0x0C);  // codec/level not valid for this version
+constexpr HRESULT IoError = Make(0x0D);             // reading a source or writing the archive
+constexpr HRESULT DamagedArchive = Make(0x0E);      // archive without a name table: read-only
+constexpr HRESULT EntryDisabled = Make(0x0F);       // game entry hidden in 7BSA.ini: read-only
+constexpr HRESULT UnknownOption = Make(0x10);       // Parameters: unknown option
+constexpr HRESULT InvalidOptionValue = Make(0x11);  // Parameters: bad value
+constexpr HRESULT OptionNotForArchive = Make(0x12); // Parameters: option not for this entry
+constexpr HRESULT ConflictingOptions = Make(0x13);  // Parameters: options that exclude each other
+constexpr HRESULT Internal = Make(0xFF);            // unexpected failure: please report
+
+// Maps an archive-core failure message to a code. Order matters: first match wins.
+inline HRESULT FromCoreMessage(const char* what) {
+    static const std::pair<const char*, HRESULT> table[] = {
+        {"not a valid DDS file", BadDds},
+        {"DDS/DXGI format", BadDds},
+        {"DXGI format for mip sizing", BadDds},
+        {"2D textures/cubemaps", BadDds},
+        {"DDS data is shorter", BadDds},
+        {"DDS payload size overflow", BadDds},
+        {"DDS cubemap size overflow", BadDds},
+        {"EOF in DDS payload", BadDds},
+        {"input size changed", SourceChanged},
+        {"staged input", SourceChanged},
+        {"libdeflate input exceeds configured ceiling", LibdeflateLimit},
+        {"libdeflate requires a known size", LibdeflateLimit},
+        {"libdeflate cannot encode a raw LZ4 archive", CodecNotForArchive},
+        {"legacy archive exceeds configured size limit", ArchiveTooLarge},
+        {"too many BA2 entries", ArchiveTooLarge},
+        {"exceeds uint32", FileTooLarge},
+        {"name exceeds uint16 length", NameTooLong},
+        {"member path too long", NameTooLong},
+        {"hash stem exceeds byte length", NameTooLong},
+        {"collision", PathConflict},
+        {"duplicate", PathConflict},
+        {"non-ASCII member name", InvalidName},
+        {"not representable", InvalidName},
+        {"reserved device name", InvalidName},
+        {"unsafe", InvalidName},
+        {"absolute or empty path", InvalidName},
+        {"empty file stem", InvalidName},
+        {"invalid legacy path component", InvalidName},
+        {"invalid legacy archive member path", InvalidName},
+        {"invalid Unicode path", InvalidName},
+        {"invalid UTF-8", InvalidName},
+        {"truncated UTF-8", InvalidName},
+        {"undefined code page byte", InvalidName},
+        {"embedded NUL", InvalidName},
+        {"member name is empty", InvalidName},
+        {"temporary", TempFileError},
+        {"spool", TempFileError},
+        {"temp directory", TempFileError},
+        {"7-Zip input", IoError},
+        {"7-Zip output", IoError},
+        {"7-Zip update input", IoError},
+        // BSArch-identical writer (bsarch_pack.cpp): BSArch's own messages where it has one.
+        {"Texture size or mip count", BadDds},
+        {"Only a 2D texture or a cubemap", BadDds},
+        {"Texture data is shorter", BadDds},
+        {"File is missing the folder part", InvalidName},
+        {"name is too long", NameTooLong},
+        {"Folder name is too long", NameTooLong},
+        {"2 GB BSA size limit", ArchiveTooLarge},
+        {"File is too large", FileTooLarge},
+        {"Duplicate file name", PathConflict},
+        {"Files list to pack is empty", NothingToPack},
+        {"doesn't support this compression", CodecNotForArchive},
+        {"Temporary", TempFileError},
+        {"DDS", BadDds},                   // any other DDS header/payload problem
+        {"unexpected EOF", SourceChanged}, // a source ended before its declared size
+    };
+    if (!what) return Internal;
+    // Core messages are "<what went wrong>: <member path>"; match only the description, so a
+    // file name can never select a code.
+    std::string text(what);
+    if (const auto colon = text.find(": "); colon != std::string::npos) text.resize(colon);
+    for (const auto& [needle, code] : table)
+        if (text.find(needle) != std::string::npos) return code;
+    return Internal;
+}
+} // namespace sevenbsa_error
+
+// Worker threads when the caller names none: one per hardware thread (at least 2, at most 32).
+static std::size_t AutoThreads() {
+    return std::clamp<std::size_t>(std::thread::hardware_concurrency(), 2, 32);
+}
+// Worker memory budget when the caller names none: 128 MiB per worker thread, at least
+// 512 MiB and at most a quarter of installed RAM (never below 512 MiB). It is an upper bound
+// on what the writer reserves; actual use is usually far lower.
+static std::uint64_t DefaultWorkerBudget(std::size_t threads) {
+    constexpr std::uint64_t MiB = 1ull << 20;
+    std::uint64_t cap = 16384 * MiB;
+    MEMORYSTATUSEX ms{};
+    ms.dwLength = sizeof(ms);
+    if (GlobalMemoryStatusEx(&ms)) cap = std::min<std::uint64_t>(cap, ms.ullTotalPhys / 4);
+    return std::clamp<std::uint64_t>(threads * 128 * MiB, 512 * MiB, std::max<std::uint64_t>(cap, 512 * MiB));
+}
 // One 7-Zip format per game (and per archive kind for BA2 games). 7-Zip sorts formats by
 // name, so the "BA2 "/"BSA " prefixes keep these entries together in the Add to Archive list.
 // Each handler opens every version its game uses; new archives get the game's default version.
@@ -119,7 +237,10 @@ std::uint32_t ProfileWriteVersion(HandlerProfile p) {
 //   Fallout4Main=1      ; 1 = show in 7-Zip's Add to Archive list, 0 = hide
 // A hidden game can still be opened and extracted, but 7-Zip will not write archives with it
 // (7-Zip uses the same "can update" flag for the list and for adding files to an open archive).
-// Missing file or missing key = shown. Read once per process; 7-Zip loads the DLL at startup.
+// Missing file or missing key = shown.
+//   [Update]
+//   CopyUnchanged=0     ; 1 = updates keep the stored data of the files they don't change
+// Read once per process; 7-Zip loads the DLL at startup.
 namespace {
 HMODULE ThisModule() {
     HMODULE m = nullptr;
@@ -138,12 +259,14 @@ std::wstring IniPath() {
 }
 struct IniSettings {
     bool add_to_archive[kProfileCount];
+    bool copy_unchanged = false;
     IniSettings() {
         const auto path = IniPath();
         const bool exists = !path.empty() && GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES;
         for (UInt32 i = 0; i < kProfileCount; ++i)
             add_to_archive[i] = !exists || GetPrivateProfileIntW(L"Add to Archive", kProfiles[i].ini_key, 1,
                                                                  path.c_str()) != 0;
+        copy_unchanged = exists && GetPrivateProfileIntW(L"Update", L"CopyUnchanged", 0, path.c_str()) != 0;
     }
 };
 const IniSettings& Ini() {
@@ -151,6 +274,9 @@ const IniSettings& Ini() {
     return settings;
 }
 } // namespace
+bool CopyUnchanged() {
+    return Ini().copy_unchanged;
+}
 bool ProfileWritable(HandlerProfile p) {
     for (UInt32 i = 0; i < kProfileCount; ++i)
         if (kProfiles[i].profile == p) return Ini().add_to_archive[i];
@@ -365,6 +491,49 @@ private:
     ISequentialOutStream* stream_ = nullptr; // caller-owned during operation
 };
 
+// 7-Zip's archive output when it can seek (a file; not standard output): the BSArch packer writes BA2
+// data straight into it and fills in the header at the end.
+class SevenZipSeekWriter final : public sevenbsa::bsarch::SeekableWriter {
+public:
+    explicit SevenZipSeekWriter(IOutStream* s) : stream_(s) {
+        if (stream_->Seek(0, STREAM_SEEK_CUR, &base_) != S_OK)
+            throw std::runtime_error("7-Zip output seek failed");
+    }
+    void write(const void* src, std::size_t bytes) override {
+        const auto* p = static_cast<const std::uint8_t*>(src);
+        std::size_t done = 0;
+        while (done < bytes) {
+            const UInt32 want = static_cast<UInt32>(std::min<std::size_t>(bytes - done, 1u << 30));
+            UInt32 written = 0;
+            const HRESULT hr = stream_->Write(p + done, want, &written);
+            if (FAILED(hr) || written == 0) throw std::runtime_error("7-Zip output write failed");
+            done += written;
+        }
+    }
+    void seek(std::uint64_t position) override {
+        UInt64 now = 0;
+        if (stream_->Seek(static_cast<Int64>(base_ + position), STREAM_SEEK_SET, &now) != S_OK ||
+            now != base_ + position)
+            throw std::runtime_error("7-Zip output seek failed");
+    }
+
+private:
+    IOutStream* stream_ = nullptr; // caller-owned during operation
+    UInt64 base_ = 0;
+};
+
+class MemoryWriter final : public SequentialWriter {
+public:
+    explicit MemoryWriter(std::vector<std::uint8_t>& out) : out_(out) {}
+    void write(const void* src, std::size_t bytes) override {
+        const auto* p = static_cast<const std::uint8_t*>(src);
+        out_.insert(out_.end(), p, p + bytes);
+    }
+
+private:
+    std::vector<std::uint8_t>& out_;
+};
+
 class DiscardWriter final : public SequentialWriter {
 public:
     void write(const void*, std::size_t) override {}
@@ -431,6 +600,29 @@ bool Fo4ShouldCompressPath(std::string path) {
     return root != "sound" && root != "music" && root != "strings";
 }
 
+// BSArch's TwbCustomBSArchive.IsXboxName: the archive's file name contains "_xbox.".
+bool ArchiveNameIsXbox(IArchiveOpenCallback* cb) {
+    if (!cb) return false;
+    IArchiveOpenVolumeCallback* volume = nullptr;
+    if (cb->QueryInterface(IID_IArchiveOpenVolumeCallback, reinterpret_cast<void**>(&volume)) != S_OK ||
+        !volume)
+        return false;
+    ComPtr<IArchiveOpenVolumeCallback> holder(volume, false);
+    PROPVARIANT v;
+    PropVariantInit(&v);
+    bool xbox = false;
+    if (volume->GetProperty(kpidName, &v) == S_OK && v.vt == VT_BSTR && v.bstrVal) {
+        std::wstring name(v.bstrVal, SysStringLen(v.bstrVal));
+        const auto slash = name.find_last_of(L"\\/");
+        if (slash != std::wstring::npos) name.erase(0, slash + 1);
+        for (auto& c : name)
+            if (c >= L'A' && c <= L'Z') c = wchar_t(c - L'A' + L'a');
+        xbox = name.find(L"_xbox.") != std::wstring::npos;
+    }
+    PropVariantClear(&v);
+    return xbox;
+}
+
 std::string GetPathProp(IArchiveUpdateCallback* cb, UInt32 index) {
     PROPVARIANT v;
     PropVariantInit(&v);
@@ -484,6 +676,15 @@ private:
         int zlib_level = 6;
         bool libdeflate = false;
         bool zlib_requested = false, lz4f_requested = false, lz4_requested = false;
+        // BSArch's packer (bsarch_pack.hpp) unless a tuned setting was given: m=libdeflate, ld*,
+        // lz4level, chunks, mipx, mipy or storelarger. Levels 0 and 5 give BSArch's own archive; the
+        // other levels (bsarch_level) the same archive layout with faster (1-4) or more (6-9)
+        // encoders, 6-9 never bigger than 5. bsarch_compress: -z or not; unset = as the open
+        // archive (any compressed file), or compressed for a new archive.
+        bool bsarch = true;
+        int bsarch_level = 5;
+        std::optional<bool> bsarch_compress;
+        bsarch::Codec bsarch_codec = bsarch::Codec::Default;
         int libdeflate_level = 12;
         bool libdeflate_adaptive = false;
         bool libdeflate_content = false;
@@ -495,13 +696,16 @@ private:
         uint16_t mip_x = 512, mip_y = 512;
         std::size_t libdeflate_cap = 32u << 20;
         bool fallback = false;
-        std::size_t threads = 1;
-        std::uint64_t worker_memory_budget = 512ull << 20;
+        std::size_t threads = AutoThreads();
+        std::uint64_t worker_memory_budget = DefaultWorkerBudget(AutoThreads());
         std::optional<std::uint32_t> archive_flags, file_flags;
         bool split_filter = true; // Main/Textures pairs: route DDS files when creating a new archive
     } settings_;
-    std::size_t extract_threads_ = std::clamp<std::size_t>(std::thread::hardware_concurrency(), 1, 4);
-    std::uint64_t extract_budget_ = 512ull << 20;
+    // Extraction (open, double-click, Extract, drag out) gets no settings from 7-Zip's File Manager:
+    // decode on every core, with the same thread-scaled memory budget as packing. 7-Zip itself
+    // still writes the extracted files one at a time.
+    std::size_t extract_threads_ = AutoThreads();
+    std::uint64_t extract_budget_ = DefaultWorkerBudget(AutoThreads());
     std::vector<std::wstring> decoded_paths_;
     std::vector<std::wstring> DecodePaths(std::optional<member_encoding::Mode> mode) const;
     std::uint32_t WriteVersion() const {
@@ -510,6 +714,8 @@ private:
         if (bsa_) return bsa_->version();
         return NewArchiveVersion(profile_, settings_.zlib_requested, settings_.lz4_requested);
     }
+    bsarch::ArchiveType BsarchType() const;
+    bool OpenArchiveCompressed() const;
     static std::uint32_t NewArchiveVersion(HandlerProfile p, bool zlib, bool lz4) {
         // Starfield has a zlib (v2) and an LZ4 (v3) layout for both archive kinds.
         if (p == HandlerProfile::StarfieldMain && lz4) return 3;
@@ -650,7 +856,51 @@ std::vector<std::wstring> CHandler::DecodePaths(std::optional<member_encoding::M
             if (files.count(f.substr(0, i))) throw std::runtime_error("file/directory collision");
     return paths;
 }
+// BSArch's archive type for this game entry (its -tes3 ... -sf1dds switch).
+bsarch::ArchiveType CHandler::BsarchType() const {
+    using T = bsarch::ArchiveType;
+    switch (profile_) {
+    case HandlerProfile::Fo4Main:
+        return T::FO4;
+    case HandlerProfile::Fo4Textures:
+        return T::FO4DDS;
+    case HandlerProfile::StarfieldMain:
+        return T::SF;
+    case HandlerProfile::StarfieldTextures:
+        return T::SFDDS;
+    case HandlerProfile::Fo3NvSkyrimLe:
+        return T::FO3;
+    case HandlerProfile::Morrowind:
+        return T::TES3;
+    case HandlerProfile::Oblivion:
+        return T::TES4;
+    case HandlerProfile::SkyrimSe:
+        return T::SSE;
+    }
+    throw std::invalid_argument("unregistered handler profile");
+}
+// Whether the open archive holds compressed data, i.e. whether BSArch packed it with -z. An archive
+// without any file counts as compressed, like a new one.
+bool CHandler::OpenArchiveCompressed() const {
+    if (gnrl_) {
+        if (gnrl_->entries().empty()) return true;
+        for (const auto& e : gnrl_->entries())
+            if (e.compressed()) return true;
+    }
+    if (dx10_) {
+        if (dx10_->entries().empty()) return true;
+        for (const auto& e : dx10_->entries())
+            if (e.any_compressed()) return true;
+    }
+    if (bsa_) {
+        if (bsa_->entries().empty()) return true;
+        for (const auto& e : bsa_->entries())
+            if (e.compressed) return true;
+    }
+    return false;
+}
 Z7_COM7F_IMF(CHandler::SetProperties(const wchar_t* const* names, const PROPVARIANT* values, UInt32 n)) {
+    using namespace sevenbsa_error;
     if (n && (!names || !values)) return E_POINTER;
     try {
         WriteSettings next;
@@ -659,14 +909,15 @@ Z7_COM7F_IMF(CHandler::SetProperties(const wchar_t* const* names, const PROPVARI
         std::optional<UInt64> level;
         std::optional<std::wstring> method;
         bool explicit_ld_level = false, explicit_ld_options = false, explicit_lz4_level = false,
-             explicit_ld_cap = false, explicit_ld_fallback = false;
+             explicit_ld_cap = false, explicit_ld_fallback = false, explicit_threads = false,
+             explicit_budget = false, explicit_layout = false;
         for (UInt32 i = 0; i < n; ++i) {
-            if (!names[i]) return E_INVALIDARG;
+            if (!names[i]) return UnknownOption;
             const auto key = LowerProp(names[i]);
             const auto& v = values[i];
             if (!ProfileWritable(profile_) && key != L"mt" && key != L"workmem" && key != L"encoding" &&
                 key != L"memuse")
-                return E_INVALIDARG;
+                return EntryDisabled;
             if (key == L"encoding") {
                 const auto enc = StringProp(v);
                 if (enc == L"auto")
@@ -675,20 +926,21 @@ Z7_COM7F_IMF(CHandler::SetProperties(const wchar_t* const* names, const PROPVARI
                     next.encoding = member_encoding::parse(std::string(enc.begin(), enc.end()));
             } else if (key == L"x") {
                 level = NumberProp(v);
-                if (*level > 9) return E_INVALIDARG;
+                if (*level > 9) return InvalidOptionValue;
             } else if (key == L"0" || key == L"m" || key == L"method") {
                 method = StringProp(v);
                 if (*method != L"store" && *method != L"copy" && *method != L"zlib" &&
                     *method != L"deflate" && *method != L"libdeflate" && *method != L"lz4" &&
                     *method != L"lz4f")
-                    return E_INVALIDARG;
+                    return InvalidOptionValue;
             } else if (key == L"share")
                 next.share = SwitchProp(v);
-            else if (key == L"storelarger")
+            else if (key == L"storelarger") {
                 next.store_if_larger = SwitchProp(v);
-            else if (key == L"ld") {
+                explicit_layout = true;
+            } else if (key == L"ld") {
                 const auto k = NumberProp(v);
-                if (k < 1 || k > 12) return E_INVALIDARG;
+                if (k < 1 || k > 12) return InvalidOptionValue;
                 next.libdeflate_level = static_cast<int>(k);
                 explicit_ld_level = true;
             } else if (key == L"ldlinked") {
@@ -708,7 +960,7 @@ Z7_COM7F_IMF(CHandler::SetProperties(const wchar_t* const* names, const PROPVARI
                 explicit_ld_options = true;
             } else if (key == L"ldcap") {
                 const auto k = NumberProp(v);
-                if (k < 1 || k > (256u << 20)) return E_INVALIDARG;
+                if (k < 1 || k > (256u << 20)) return InvalidOptionValue;
                 next.libdeflate_cap = static_cast<std::size_t>(k);
                 explicit_ld_options = true;
                 explicit_ld_cap = true;
@@ -721,14 +973,15 @@ Z7_COM7F_IMF(CHandler::SetProperties(const wchar_t* const* names, const PROPVARI
                     next.lz4_level = 0;
                 else {
                     const auto k = NumberProp(v);
-                    if (k < 1 || k > 12) return E_INVALIDARG;
+                    if (k < 1 || k > 12) return InvalidOptionValue;
                     next.lz4_level = static_cast<int>(k);
                 }
                 explicit_lz4_level = true;
             } else if (key == L"chunks" || key == L"mipx" || key == L"mipy") {
-                if (!ProfileIsTexture(profile_)) return E_INVALIDARG;
+                if (!ProfileIsTexture(profile_)) return OptionNotForArchive;
                 auto k = NumberProp(v);
-                if (k < 1 || k > (key == L"chunks" ? 4 : 65535)) return E_INVALIDARG;
+                if (k < 1 || k > (key == L"chunks" ? 4 : 65535)) return InvalidOptionValue;
+                explicit_layout = true;
                 if (key == L"chunks")
                     next.chunks = static_cast<uint8_t>(k);
                 else if (key == L"mipx")
@@ -736,17 +989,16 @@ Z7_COM7F_IMF(CHandler::SetProperties(const wchar_t* const* names, const PROPVARI
                 else
                     next.mip_y = static_cast<uint16_t>(k);
             } else if (key == L"af" || key == L"ff") {
-                if (!ProfileIsBsa(profile_)) return E_INVALIDARG;
+                if (!ProfileIsBsa(profile_)) return OptionNotForArchive;
                 const auto k = NumberProp(v);
-                if (k > std::numeric_limits<std::uint32_t>::max()) return E_INVALIDARG;
+                if (k > std::numeric_limits<std::uint32_t>::max()) return InvalidOptionValue;
                 if (key == L"af")
                     next.archive_flags = static_cast<std::uint32_t>(k);
                 else
                     next.file_flags = static_cast<std::uint32_t>(k);
             } else if (key == L"mt") {
-                auto auto_threads = []() {
-                    return std::clamp<std::size_t>(std::thread::hardware_concurrency(), 2, 32);
-                };
+                explicit_threads = true;
+                auto auto_threads = AutoThreads;
                 if (v.vt == VT_EMPTY || v.vt == VT_BOOL)
                     next.threads = SwitchProp(v) ? auto_threads() : 1;
                 else if (v.vt == VT_BSTR) {
@@ -757,32 +1009,34 @@ Z7_COM7F_IMF(CHandler::SetProperties(const wchar_t* const* names, const PROPVARI
                         next.threads = 1;
                     else {
                         auto n = NumberProp(v);
-                        if (n > 64) return E_INVALIDARG;
+                        if (n > 64) return InvalidOptionValue;
                         next.threads = static_cast<std::size_t>(std::max<UInt64>(1, n));
                     }
                 } else {
                     auto n = NumberProp(v);
-                    if (n > 64) return E_INVALIDARG;
+                    if (n > 64) return InvalidOptionValue;
                     next.threads = static_cast<std::size_t>(std::max<UInt64>(1, n));
                 }
             } else if (key == L"memuse") {
+                explicit_budget = true;
                 // Stock dialog "Memory usage for Compressing", same syntax as 7-Zip's own formats:
                 // pNN / NN% (of RAM), NN[b|k|m|g|t][b], or a plain byte count. Used as the worker
                 // memory budget, kept within the workmem range (64 MiB .. 16 GiB).
                 const auto parsed = ParseMemUse(v);
-                if (!parsed) return E_INVALIDARG;
+                if (!parsed) return InvalidOptionValue;
                 next.worker_memory_budget = std::clamp<std::uint64_t>(*parsed, 64ull << 20, 16384ull << 20);
             } else if (key == L"tm" || key == L"tc" || key == L"ta" || key == L"tp" || key == L"tr") {
                 // Stock dialog timestamp options: Bethesda archives store no timestamps.
             } else if (key == L"filter") {
-                if (ProfileSplit(profile_) == SplitRole::None) return E_INVALIDARG;
+                if (ProfileSplit(profile_) == SplitRole::None) return OptionNotForArchive;
                 next.split_filter = SwitchProp(v);
             } else if (key == L"workmem") {
+                explicit_budget = true;
                 auto n = NumberProp(v);
-                if (n < 1 || n > 16384) return E_INVALIDARG;
+                if (n < 1 || n > 16384) return InvalidOptionValue;
                 next.worker_memory_budget = n << 20; // MiB
             } else
-                return E_INVALIDARG;
+                return UnknownOption;
         }
         if (!bsa_ && !gnrl_ && !dx10_ && method)
             version = NewArchiveVersion(
@@ -797,11 +1051,11 @@ Z7_COM7F_IMF(CHandler::SetProperties(const wchar_t* const* names, const PROPVARI
                 next.compress = false;
             else if (!ProfileIsTes3(profile_)) {
                 // An explicit codec with -mx=0 is contradictory, not a silent fallback.
-                if (level && !*level) return E_INVALIDARG;
-                if (version == 3 && *method != L"lz4") return E_INVALIDARG;
-                if (version == 105 && *method != L"lz4f") return E_INVALIDARG;
-                if (version != 3 && *method == L"lz4") return E_INVALIDARG;
-                if (version != 105 && *method == L"lz4f") return E_INVALIDARG;
+                if (level && !*level) return ConflictingOptions;
+                if (version == 3 && *method != L"lz4") return CodecNotForArchive;
+                if (version == 105 && *method != L"lz4f") return CodecNotForArchive;
+                if (version != 3 && *method == L"lz4") return CodecNotForArchive;
+                if (version != 105 && *method == L"lz4f") return CodecNotForArchive;
                 next.lz4f_requested = *method == L"lz4f";
                 next.lz4_requested = *method == L"lz4";
                 next.zlib_requested = *method == L"zlib" || *method == L"deflate" || *method == L"libdeflate";
@@ -814,24 +1068,45 @@ Z7_COM7F_IMF(CHandler::SetProperties(const wchar_t* const* names, const PROPVARI
                 }
             }
         }
+        // BSArch-identical unless a tuned setting was given (see WriteSettings::bsarch).
+        next.bsarch = !((method && *method == L"libdeflate") || explicit_ld_level || explicit_ld_options ||
+                        explicit_lz4_level || explicit_layout);
+        // Morrowind archives are never compressed: every setting gives BSArch's archive.
+        if (ProfileIsTes3(profile_)) next.bsarch = true;
+        if (next.bsarch) {
+            if (level && *level >= 1) next.bsarch_level = static_cast<int>(*level);
+            if ((level && *level == 0) || (method && (*method == L"store" || *method == L"copy")))
+                next.bsarch_compress = false;
+            else if (level || method)
+                next.bsarch_compress = true;
+            if (method && (*method == L"zlib" || *method == L"deflate"))
+                next.bsarch_codec = bsarch::Codec::Zlib;
+            if (method && *method == L"lz4") next.bsarch_codec = bsarch::Codec::LZ4;
+            if (method && *method == L"lz4f") next.bsarch_codec = bsarch::Codec::LZ4F;
+        }
+        // No thread count given (also the dialog's starred "auto" entry): use every core.
+        if (!explicit_threads) next.threads = AutoThreads();
+        // No memory setting given (also the dialog's starred "auto" entry): scale with threads.
+        if (!explicit_budget) next.worker_memory_budget = DefaultWorkerBudget(next.threads);
         // Morrowind accepts codec requests but always stores, as BSArch does.
         if (ProfileIsTes3(profile_)) next.compress = false;
-        if ((explicit_ld_level || explicit_ld_options) && !next.libdeflate) return E_INVALIDARG;
+        if ((explicit_ld_level || explicit_ld_options) && !next.libdeflate) return ConflictingOptions;
         if (next.libdeflate_linked) next.libdeflate_segmented = true;
         if ((next.libdeflate_best && next.libdeflate_content) ||
             (next.libdeflate_segmented && (next.libdeflate_best || next.libdeflate_content)))
-            return E_INVALIDARG;
+            return ConflictingOptions;
 #ifndef SEVENBSA_STATIC_LIBDEFLATE
         if (next.libdeflate_segmented) return E_NOTIMPL;
 #endif
         if (next.libdeflate_content || next.libdeflate_best || next.libdeflate_segmented)
             next.libdeflate_adaptive = true;
         if (next.libdeflate_adaptive) {
-            if (explicit_ld_level) return E_INVALIDARG;
+            if (explicit_ld_level) return ConflictingOptions;
             if (!explicit_ld_cap) next.libdeflate_cap = 128u << 20;
             if (!explicit_ld_fallback) next.fallback = true;
         }
-        if (explicit_lz4_level && (!(version == 3 || version == 105) || !next.compress)) return E_INVALIDARG;
+        if (explicit_lz4_level && (!(version == 3 || version == 105) || !next.compress))
+            return OptionNotForArchive;
 #ifndef SEVENBSA_HAVE_LZ4
         if (next.compress && (version == 3 || version == 105)) return E_NOTIMPL;
 #endif
@@ -844,7 +1119,7 @@ Z7_COM7F_IMF(CHandler::SetProperties(const wchar_t* const* names, const PROPVARI
     } catch (const std::bad_alloc&) {
         return E_OUTOFMEMORY;
     } catch (...) {
-        return E_INVALIDARG;
+        return InvalidOptionValue; // unparsable number or switch
     }
 }
 
@@ -881,9 +1156,10 @@ Z7_COM7F_IMF(CHandler::Open(IInStream* stream, const UInt64*, IArchiveOpenCallba
             }
             if (!ProfileIsTexture(profile_) && std::memcmp(h.data() + 8, "GNRL", 4) == 0)
                 gnrl_ = Ba2GnrlArchive::open(r);
-            else if (ProfileIsTexture(profile_) && std::memcmp(h.data() + 8, "DX10", 4) == 0)
+            else if (ProfileIsTexture(profile_) && std::memcmp(h.data() + 8, "DX10", 4) == 0) {
                 dx10_ = Ba2Dx10Archive::open(r);
-            else {
+                dx10_->set_xbox(ArchiveNameIsXbox(cb));
+            } else {
                 Close();
                 return S_FALSE;
             }
@@ -1193,10 +1469,11 @@ Z7_COM7F_IMF(CHandler::GetFileTimeType(UInt32* t)) {
     return S_OK;
 }
 Z7_COM7F_IMF(CHandler::UpdateItems(ISequentialOutStream* out, UInt32 num, IArchiveUpdateCallback* cb)) {
-    if (!ProfileWritable(profile_)) return E_NOTIMPL;
+    using namespace sevenbsa_error;
+    if (!ProfileWritable(profile_)) return EntryDisabled;
     if (settings_.compress && ((settings_.lz4f_requested && WriteVersion() != 105) ||
                                (settings_.zlib_requested && (WriteVersion() == 105 || WriteVersion() == 3))))
-        return E_INVALIDARG;
+        return CodecNotForArchive;
 #ifndef SEVENBSA_HAVE_LZ4
     if (settings_.compress && (WriteVersion() == 3 || WriteVersion() == 105)) return E_NOTIMPL;
 #endif
@@ -1204,12 +1481,14 @@ Z7_COM7F_IMF(CHandler::UpdateItems(ISequentialOutStream* out, UInt32 num, IArchi
     try {
         std::vector<InputEntry> inputs;
         std::vector<bool> callback_streams;
+        std::vector<std::string> unicode_paths; // per input, for BSArch's folder order
+        std::vector<std::int64_t> old_items;    // per input: the old archive's entry, or -1 for new data
         inputs.reserve(num);
         callback_streams.reserve(num);
         // Updating a salvage-only inventory would rewrite unknown asset names.
         if ((gnrl_ && !gnrl_->name_table_offset()) || (dx10_ && !dx10_->name_table_offset()) ||
             (bsa_ && (!bsa_->directory_names_present() || !bsa_->file_names_present())))
-            return E_NOTIMPL;
+            return DamagedArchive;
         auto old_path = [&](UInt32 old) -> const std::string& {
             if (gnrl_) return gnrl_->entries().at(old).path;
             if (dx10_) return dx10_->entries().at(old).path;
@@ -1233,22 +1512,69 @@ Z7_COM7F_IMF(CHandler::UpdateItems(ISequentialOutStream* out, UInt32 num, IArchi
         const bool creating = !gnrl_ && !dx10_ && !bsa_ && !tes3_;
         const SplitRole split = creating && settings_.split_filter ? ProfileSplit(profile_) : SplitRole::None;
         UInt32 skipped = 0;
+        struct Item {
+            Int32 nd = 0, np = 0;
+            UInt32 old = 0;
+            bool dir = false;
+            bool skip = false;     // BSArch never packs this file type from a folder
+            bool replaced = false; // a file added from disk takes over this archive file's name
+            std::string raw;       // the name, UTF-8
+        };
+        std::vector<Item> items(num);
+        for (UInt32 i = 0; i < num; i++) {
+            auto& it = items[i];
+            CheckCallback(cb->GetUpdateItemInfo(i, &it.nd, &it.np, &it.old));
+            if ((!it.nd || !it.np) && it.old >= decoded_paths_.size()) return Internal;
+            it.dir = it.np && GetBoolProp(cb, i, kpidIsDir, false);
+            if (it.dir) continue;
+            it.raw = it.np ? GetPathProp(cb, i)
+                           : WideToUtf8(decoded_paths_[it.old].data(),
+                                        static_cast<UINT>(decoded_paths_[it.old].size()));
+        }
+        // Files added from disk follow BSArch's folder rules (TwbAsset):
+        // - the file types BSArch never packs (.esp, .ba2, Thumbs.db, .psd, ...) are left out, unopened,
+        //   so 7-Zip's "Delete files after compression" leaves them alone;
+        // - when they all sit in one folder above their game folders (the mod's folder or Data was
+        //   picked, not its contents), that folder is dropped from the names, as BSArch names files
+        //   when it packs that folder.
+        // Files kept or renamed in the open archive are never left out. A file added from disk
+        // replaces the archive's file of the same name, as dropping it on that file would.
+        {
+            namespace ba = sevenbsa::bsarch;
+            std::vector<std::string> added;
+            for (auto& it : items) {
+                if (it.dir || !it.nd || !it.np) continue;
+                if (ba::skipped_extension(it.raw))
+                    it.skip = true;
+                else
+                    added.push_back(it.raw);
+            }
+            if (const auto drop = ba::shared_folders_to_drop(added))
+                for (auto& it : items)
+                    if (!it.dir && !it.skip && it.nd && it.np) it.raw = ba::drop_folders(it.raw, drop);
+            std::set<std::string> added_keys;
+            for (const auto& it : items)
+                if (!it.dir && !it.skip && it.nd && it.np)
+                    added_keys.insert(member_encoding::collision_key(member_encoding::safe(it.raw)));
+            for (auto& it : items)
+                if (!it.dir && !it.nd &&
+                    added_keys.count(member_encoding::collision_key(member_encoding::safe(it.raw))))
+                    it.replaced = true;
+        }
         std::map<std::string, std::string> components;
         std::set<std::string> files;
         for (UInt32 i = 0; i < num; i++) {
-            Int32 nd = 0, np = 0;
-            UInt32 old = 0;
-            CheckCallback(cb->GetUpdateItemInfo(i, &nd, &np, &old));
-            if ((!nd || !np) && old >= decoded_paths_.size()) return E_INVALIDARG;
-            const bool is_dir = np && GetBoolProp(cb, i, kpidIsDir, false);
-            if (is_dir) {
+            const auto& it = items[i];
+            const Int32 nd = it.nd, np = it.np;
+            const UInt32 old = it.old;
+            if (it.dir || it.skip) {
+                if (it.skip) ++skipped;
                 CheckCallback(cb->SetOperationResult(NArchive::NUpdate::NOperationResult::kOK));
                 continue;
             }
+            if (it.replaced) continue;
             InputEntry e;
-            const auto raw_unicode =
-                np ? GetPathProp(cb, i)
-                   : WideToUtf8(decoded_paths_[old].data(), static_cast<UINT>(decoded_paths_[old].size()));
+            const auto& raw_unicode = it.raw;
             auto unicode = member_encoding::safe(raw_unicode);
             if (split != SplitRole::None && nd && np) {
                 const bool dds =
@@ -1259,6 +1585,11 @@ Z7_COM7F_IMF(CHandler::UpdateItems(ISequentialOutStream* out, UInt32 num, IArchi
                     continue;
                 }
             }
+            // A texture (DX10) archive stores DDS texture data only: refuse anything else up front
+            // instead of failing inside the writer.
+            if (ProfileIsTexture(profile_) && nd && np &&
+                !(unicode.size() >= 4 && _stricmp(unicode.c_str() + unicode.size() - 4, ".dds") == 0))
+                return NotDds;
             auto reg = [&](const std::string& q) {
                 auto [it, ok] = components.emplace(member_encoding::collision_key(q), q);
                 if (!ok && it->second != q) throw std::runtime_error("case-folded path collision");
@@ -1267,13 +1598,19 @@ Z7_COM7F_IMF(CHandler::UpdateItems(ISequentialOutStream* out, UInt32 num, IArchi
             if (!files.insert(unicode).second) throw std::runtime_error("duplicate normalized path");
             for (auto pos = unicode.find('/'); pos != std::string::npos; pos = unicode.find('/', pos + 1))
                 reg(unicode.substr(0, pos));
-            e.path = np ? member_encoding::encode(unicode,
+            // BSArch keeps the letter case of new names (the tuned writers store them lower-cased).
+            std::string stored = unicode;
+            if (settings_.bsarch) {
+                stored = raw_unicode;
+                std::replace(stored.begin(), stored.end(), '\\', '/');
+            }
+            e.path = np ? member_encoding::encode(stored,
                                                   settings_.encoding.value_or(member_encoding::Mode::ascii))
                         : old_path(old);
             e.declared_size = nd ? GetSizeProp(cb, i) : old_size(old);
             if (!ProfileIsTexture(profile_) && e.declared_size > std::numeric_limits<std::uint32_t>::max())
-                return E_INVALIDARG;
-            if (e.declared_size > std::numeric_limits<UInt64>::max() - total) return E_INVALIDARG;
+                return FileTooLarge;
+            if (e.declared_size > std::numeric_limits<UInt64>::max() - total) return ArchiveTooLarge;
             total += e.declared_size;
             e.compress = ProfileIsTexture(profile_) ? true : Fo4ShouldCompressPath(e.path);
             if (nd)
@@ -1303,14 +1640,16 @@ Z7_COM7F_IMF(CHandler::UpdateItems(ISequentialOutStream* out, UInt32 num, IArchi
                     return spool;
                 };
             callback_streams.push_back(nd != 0);
+            unicode_paths.push_back(unicode);
+            old_items.push_back(nd ? -1 : std::int64_t(old));
             inputs.push_back(std::move(e));
         }
         for (const auto& f : files)
             for (auto i = f.find('/'); i != std::string::npos; i = f.find('/', i + 1))
-                if (files.count(f.substr(0, i))) return E_INVALIDARG;
+                if (files.count(f.substr(0, i))) return PathConflict;
         // Nothing left for this half of the pair (e.g. Textures on a folder without .dds files):
         // fail instead of writing an empty archive.
-        if (inputs.empty() && skipped) return HRESULT_FROM_WIN32(ERROR_NO_MORE_FILES);
+        if (inputs.empty() && skipped) return NothingToPack;
         CheckCallback(cb->SetTotal(total));
         SevenZipSeqWriter writer(out);
         auto progress = [cb](std::uint64_t completed) {
@@ -1322,6 +1661,118 @@ Z7_COM7F_IMF(CHandler::UpdateItems(ISequentialOutStream* out, UInt32 num, IArchi
             if (callback_streams[preparedIndex])
                 CheckCallback(cb->SetOperationResult(NArchive::NUpdate::NOperationResult::kOK));
         };
+        if (settings_.bsarch) {
+            // The archive BSArch (-mt:no) packs from a folder holding exactly these files: BSArch's
+            // folder reading order, codecs, flags, layout and -share. Every file is read in full,
+            // old ones by unpacking them exactly as BSArch unpacks.
+            if (inputs.empty()) return NothingToPack; // BSArch cannot write an empty archive
+            namespace ba = sevenbsa::bsarch;
+            ba::PackOptions o;
+            o.type = BsarchType();
+            o.compress = settings_.bsarch_compress.value_or(creating || OpenArchiveCompressed());
+            o.codec = settings_.bsarch_codec;
+            if (o.codec == ba::Codec::Default &&
+                (o.type == ba::ArchiveType::SF || o.type == ba::ArchiveType::SFDDS))
+                o.codec = WriteVersion() == 3 ? ba::Codec::LZ4 : ba::Codec::Zlib;
+            o.share = settings_.share;
+            o.level = settings_.bsarch_level;
+            o.archive_flags = settings_.archive_flags.value_or(0);
+            o.file_flags = settings_.file_flags.value_or(0);
+            if (o.type == ba::ArchiveType::FO4 || o.type == ba::ArchiveType::FO4DDS)
+                o.ba2_version = WriteVersion();
+            o.threads = settings_.threads;
+            o.memory_budget = settings_.worker_memory_budget;
+            o.progress = progress;
+            const auto order = ba::folder_walk_order(unicode_paths);
+            o.loaded = [&](std::size_t source) { completed(order.at(source)); };
+            // Spool only what can't go straight into the archive (BSA data, standard output) in
+            // memory, up to a quarter of the installed RAM.
+            {
+                MEMORYSTATUSEX ms{};
+                ms.dwLength = sizeof(ms);
+                if (GlobalMemoryStatusEx(&ms))
+                    o.spool_memory = std::max<std::uint64_t>(ms.ullTotalPhys / 4, 64ull << 20);
+            }
+            SevenZipRandomReader old_reader(stream_.get());
+            const bool copy = CopyUnchanged() && !tes3_;
+            std::vector<ba::PackSource> sources;
+            sources.reserve(order.size());
+            for (const auto index : order) {
+                ba::PackSource src;
+                src.name = inputs[index].path;
+                src.size = inputs[index].declared_size;
+                const std::int64_t old = old_items[index];
+                src.load = [this, cb, &inputs, &old_reader, index, old]() {
+                    const auto& in = inputs[index];
+                    // BSArch reads each file into one buffer, which holds less than 2 GiB.
+                    if (in.declared_size > 0x7FFFFFFFull)
+                        throw std::runtime_error("File is too large: " + in.path);
+                    std::vector<std::uint8_t> data;
+                    if (old >= 0) { // a file kept from the open archive: unpack it into memory
+                        data.reserve(static_cast<std::size_t>(in.declared_size));
+                        MemoryWriter w(data);
+                        const auto poll = [&](std::uint64_t) { CheckCallback(cb->SetCompleted(nullptr)); };
+                        constexpr std::size_t block = 256u << 10;
+                        const auto i = static_cast<std::size_t>(old);
+                        if (gnrl_)
+                            gnrl_->extract(old_reader, i, w, block, poll);
+                        else if (dx10_)
+                            dx10_->extract(old_reader, i, w, block, poll);
+                        else if (bsa_)
+                            bsa_->extract(old_reader, i, w, block, poll);
+                        else if (tes3_)
+                            tes3_->extract(old_reader, i, w, block, poll);
+                        else
+                            throw std::runtime_error("missing old archive");
+                        if (data.size() != in.declared_size)
+                            throw std::runtime_error("input size changed: " + in.path);
+                        return data;
+                    }
+                    data.resize(static_cast<std::size_t>(in.declared_size));
+                    auto reader = in.open();
+                    std::size_t got = 0;
+                    while (got < data.size()) {
+                        const auto n = reader->read(data.data() + got, data.size() - got);
+                        if (!n) break;
+                        got += n;
+                    }
+                    std::uint8_t extra = 0;
+                    if (got != data.size() || reader->read(&extra, 1) != 0)
+                        throw std::runtime_error("input size changed: " + in.path);
+                    return data;
+                };
+                // 7BSA.ini [Update] CopyUnchanged=1: offer the data the open archive stores for a file
+                // the update keeps; the packer keeps it where it is exactly BSArch's layout.
+                if (copy && old >= 0)
+                    src.stored = [this, &old_reader, old](ba::StoredData& d) {
+                        const auto i = static_cast<std::size_t>(old);
+                        if (gnrl_) return ba::stored_data(*gnrl_, old_reader, i, d);
+                        if (dx10_) return ba::stored_data(*dx10_, old_reader, i, d);
+                        if (bsa_) return ba::stored_data(*bsa_, old_reader, i, d);
+                        return false;
+                    };
+                sources.push_back(std::move(src));
+            }
+            // Write BA2 data straight into the archive when 7-Zip's output can seek.
+            IOutStream* seekable = nullptr;
+            if (out->QueryInterface(IID_IOutStream, reinterpret_cast<void**>(&seekable)) != S_OK)
+                seekable = nullptr;
+            struct Release {
+                IOutStream* p;
+                ~Release() {
+                    if (p) p->Release();
+                }
+            } release{seekable};
+            if (seekable) {
+                SevenZipSeekWriter direct(seekable);
+                ba::pack(sources, direct, o);
+            } else {
+                ba::pack(sources, writer, o);
+            }
+            UInt64 exact = total;
+            CheckCallback(cb->SetCompleted(&exact));
+            return S_OK;
+        }
         auto common = [&](auto& opts) {
             opts.version = WriteVersion();
             opts.compress = settings_.compress;
@@ -1376,8 +1827,10 @@ Z7_COM7F_IMF(CHandler::UpdateItems(ISequentialOutStream* out, UInt32 num, IArchi
         return e.hr;
     } catch (const std::bad_alloc&) {
         return E_OUTOFMEMORY;
+    } catch (const std::exception& e) {
+        return FromCoreMessage(e.what());
     } catch (...) {
-        return E_FAIL;
+        return Internal;
     }
 }
 

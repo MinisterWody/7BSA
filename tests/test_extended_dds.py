@@ -261,9 +261,13 @@ def verify_dir(path, names, manifest, strict_pitch=False):
         m = manifest[n]
         header = struct.unpack_from("<III", data, 12)
         if strict_pitch:
-            assert off == 148
-            fmt, dim, misc, ar = struct.unpack_from("<IIII", data, 128)
-            assert (fmt, dim, bool(misc & 4), ar) == (m["f"], 3, m["cube"], 1)
+            # BSArch's header: legacy (128 bytes) for the formats a DDS_PIXELFORMAT describes.
+            legacy = m["f"] in (28, 49, 61, 65, 71, 74, 77, 80, 81, 83, 84, 85, 86, 87, 88)
+            assert off == (128 if legacy else 148), (n, off)
+            fmt = m["f"]
+            if not legacy:
+                fmt, dim, misc, ar = struct.unpack_from("<IIII", data, 128)
+                assert (fmt, dim, bool(misc & 4), ar) == (m["f"], 3, m["cube"], 1)
             pitch = m["sizes"][0] if 70 <= fmt <= 84 or 94 <= fmt <= 99 else surface(fmt, m["w"], m["h"])[1]
             assert header == (m["h"], m["w"], pitch), (n, header, pitch)
             assert struct.unpack_from("<I", data, 28)[0] == m["m"]

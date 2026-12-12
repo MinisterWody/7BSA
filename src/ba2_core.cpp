@@ -1821,106 +1821,11 @@ std::string hash_fallback_path(std::uint32_t dir_hash, std::uint32_t name_hash,
     return h32(dir_hash) + "\\" + h32(name_hash) + (extension.empty() ? "" : "." + extension);
 }
 
-std::optional<unsigned> dxgi_block_bytes(std::uint32_t f) {
-    switch (f) {
-    case 70:
-    case 71:
-    case 72: // BC1
-    case 79:
-    case 80:
-    case 81: // BC4
-        return 8;
-    case 73:
-    case 74:
-    case 75: // BC2
-    case 76:
-    case 77:
-    case 78: // BC3
-    case 82:
-    case 83:
-    case 84: // BC5
-    case 94:
-    case 95:
-    case 96: // BC6H
-    case 97:
-    case 98:
-    case 99: // BC7
-        return 16;
-    default:
-        return std::nullopt;
-    }
-}
-
-std::optional<std::uint64_t> dxgi_row_pitch(std::uint32_t width, std::uint32_t format) {
-    const std::uint64_t w = width;
-    if (format == 68 || format == 69 || format == 107) return ((w + 1) / 2) * 4;
-    if (format == 108 || format == 109) return ((w + 1) / 2) * 8;
-    if (format == 103 || format == 106) return ((w + 1) / 2) * 2;
-    if (format == 104 || format == 105) return ((w + 1) / 2) * 4;
-    if (format == 110) return ((w + 3) / 4) * 4;
-    const auto bpp = dxgi_bpp_for_mips(format);
-    if (!bpp) return std::nullopt;
-    return (w * bpp + 7) / 8;
-}
-
-std::array<std::uint8_t, 148> make_canonical_dds_dx10(const Dx10Entry& e) {
-    constexpr std::uint32_t DDSD_CAPS = 0x1;
-    constexpr std::uint32_t DDSD_HEIGHT = 0x2;
-    constexpr std::uint32_t DDSD_WIDTH = 0x4;
-    constexpr std::uint32_t DDSD_PITCH = 0x8;
-    constexpr std::uint32_t DDSD_PIXELFORMAT = 0x1000;
-    constexpr std::uint32_t DDSD_MIPMAPCOUNT = 0x20000;
-    constexpr std::uint32_t DDSD_LINEARSIZE = 0x80000;
-    constexpr std::uint32_t DDPF_FOURCC = 0x4;
-    constexpr std::uint32_t DDSCAPS_COMPLEX = 0x8;
-    constexpr std::uint32_t DDSCAPS_TEXTURE = 0x1000;
-    constexpr std::uint32_t DDSCAPS_MIPMAP = 0x400000;
-    constexpr std::uint32_t DDSCAPS2_CUBEMAP = 0x200;
-    constexpr std::uint32_t DDSCAPS2_CUBEMAP_ALLFACES = 0xFC00;
-    constexpr std::uint32_t D3D10_RESOURCE_DIMENSION_TEXTURE2D = 3;
-    constexpr std::uint32_t D3D11_RESOURCE_MISC_TEXTURECUBE = 0x4;
-
-    std::array<std::uint8_t, 148> h{};
-    std::memcpy(h.data(), "DDS ", 4);
-    auto put32 = [&](std::size_t off, std::uint32_t v) {
-        h[off] = std::uint8_t(v);
-        h[off + 1] = std::uint8_t(v >> 8);
-        h[off + 2] = std::uint8_t(v >> 16);
-        h[off + 3] = std::uint8_t(v >> 24);
-    };
-    put32(4, 124);
-    std::uint32_t flags = DDSD_CAPS | DDSD_HEIGHT | DDSD_WIDTH | DDSD_PIXELFORMAT | DDSD_MIPMAPCOUNT;
-    std::uint32_t pitch_or_linear = 0;
-    if (const auto block = dxgi_block_bytes(e.dxgi_format)) {
-        flags |= DDSD_LINEARSIZE;
-        const std::uint64_t bw = (std::uint64_t(e.width) + 3u) / 4u;
-        const std::uint64_t bh = (std::uint64_t(e.height) + 3u) / 4u;
-        const std::uint64_t n = bw * bh * *block;
-        pitch_or_linear = static_cast<std::uint32_t>(std::min<std::uint64_t>(n, 0xFFFFFFFFu));
-    } else if (const auto pitch = dxgi_row_pitch(e.width, e.dxgi_format)) {
-        flags |= DDSD_PITCH;
-        const std::uint64_t n = *pitch;
-        pitch_or_linear = static_cast<std::uint32_t>(std::min<std::uint64_t>(n, 0xFFFFFFFFu));
-    }
-    put32(8, flags);
-    put32(12, e.height);
-    put32(16, e.width);
-    put32(20, pitch_or_linear);
-    put32(24, 0); // depth: 2D texture
-    put32(28, e.num_mips);
-    put32(76, 32); // DDS_PIXELFORMAT::dwSize
-    put32(80, DDPF_FOURCC);
-    put32(84, 0x30315844u); // 'DX10'
-    std::uint32_t caps = DDSCAPS_TEXTURE;
-    if (e.num_mips > 1) caps |= DDSCAPS_COMPLEX | DDSCAPS_MIPMAP;
-    if (e.cubemap()) caps |= DDSCAPS_COMPLEX;
-    put32(108, caps);
-    if (e.cubemap()) put32(112, DDSCAPS2_CUBEMAP | DDSCAPS2_CUBEMAP_ALLFACES);
-    put32(128, e.dxgi_format);
-    put32(132, D3D10_RESOURCE_DIMENSION_TEXTURE2D);
-    put32(136, e.cubemap() ? D3D11_RESOURCE_MISC_TEXTURECUBE : 0);
-    put32(140, 1); // arraySize: one 2D texture or one cube
-    put32(144, 0);
+// The DDS header BSArch writes in front of an unpacked DX10 texture (TwbDDS.SetUpHeader).
+std::array<std::uint8_t, bsarch_dds::kMaxHeaderSize> make_bsarch_dds_header(const Dx10Entry& e) {
+    std::array<std::uint8_t, bsarch_dds::kMaxHeaderSize> h{};
+    bsarch_dds::set_up_header(h.data(), e.dxgi_format, e.width, e.height, e.num_mips, e.cubemap(), e.xbox,
+                              e.tile_mode);
     return h;
 }
 
@@ -1992,6 +1897,11 @@ void extract_ba2_region(RandomAccessReader& reader, std::uint64_t offset, std::u
 }
 
 } // namespace
+
+std::vector<std::uint8_t> dx10_unpack_header(const Dx10Entry& e) {
+    const auto h = make_bsarch_dds_header(e);
+    return std::vector<std::uint8_t>(h.begin(), h.begin() + static_cast<std::ptrdiff_t>(e.header_size()));
+}
 
 Ba2Dx10Archive Ba2Dx10Archive::open(RandomAccessReader& reader) {
     std::array<std::uint8_t, 24> header{};
@@ -2123,9 +2033,9 @@ void Ba2Dx10Archive::extract(RandomAccessReader& reader, std::size_t index, Sequ
     if (buffer_size == 0 || buffer_size > std::numeric_limits<uInt>::max())
         fail("invalid extraction buffer size");
     const auto& e = entries_[index];
-    const auto header = make_canonical_dds_dx10(e);
-    out.write(header.data(), header.size());
-    std::uint64_t done = header.size();
+    const auto header = make_bsarch_dds_header(e);
+    out.write(header.data(), std::size_t(e.header_size()));
+    std::uint64_t done = e.header_size();
     if (progress) progress(done);
     for (const auto& ch : e.chunks) {
         if (version_ == 3 && ch.compressed())
@@ -2317,59 +2227,52 @@ void prepare_in_order(const std::vector<InputEntry>& entries, TempSpool& final_s
     };
     detail::ScratchBuffer<std::uint8_t> transfer(opt.io_buffer_size);
     for (std::size_t first = 0; first < entries.size();) {
+        // Admit a batch: up to `threads` lanes run at once, and each lane also queues further
+        // members (round robin), so a lane that finishes early keeps working instead of waiting
+        // for the batch's slowest member. A lane reserves the largest codec state of its members
+        // once; a queued member adds only its private spools (2 MiB) to the reservation.
+        constexpr std::size_t jobs_per_lane = 8;
+        constexpr std::uint64_t queued_cost = 2u << 20;
+        std::vector<std::uint64_t> lane_cost;
+        std::uint64_t lane_total = 0, queued = 0, staged = 0;
+        bool lanes_closed = false;
         std::size_t last = first;
-        std::uint64_t reserve = 0, staged = 0;
-        while (last < entries.size() && last - first < opt.threads) {
+        while (last < entries.size() && last - first < opt.threads * jobs_per_lane) {
             const auto& input = entries[last];
+            if (!input.declared_size || input.declared_size > stage_cap - staged) break;
             const auto cost = worker_reservation(input, opt);
-            if (!input.declared_size || input.declared_size > stage_cap - staged ||
-                cost > opt.worker_memory_budget - reserve)
-                break;
-            reserve += cost;
+            const auto pos = last - first;
+            if (!lanes_closed && lane_cost.size() < opt.threads) {
+                if (lane_total + queued + cost <= opt.worker_memory_budget) {
+                    lane_cost.push_back(cost);
+                    lane_total += cost;
+                    staged += input.declared_size;
+                    ++last;
+                    continue;
+                }
+                lanes_closed = true; // no room for another lane: queue on the existing ones
+            }
+            if (lane_cost.size() < 2) break;
+            lanes_closed = true;
+            auto& lc = lane_cost[pos % lane_cost.size()];
+            const auto extra = cost > lc ? cost - lc : 0;
+            if (lane_total + extra + queued + queued_cost > opt.worker_memory_budget) break;
+            lc += extra;
+            lane_total += extra;
+            queued += queued_cost;
             staged += input.declared_size;
             ++last;
         }
         // A request can deliberately limit worker memory. If only one member
         // fits, use the existing streaming path (no parallel reservation).
-        if (last - first < 2) {
+        if (lane_cost.size() < 2 || last - first < 2) {
             serial(first++);
             continue;
         }
-        // Small files are dominated by task dispatch, future waits and
-        // batch barriers. Submit up to eight consecutive jobs per lane.
-        // Reserve the largest possible codec state per active lane plus a
-        // separate 1 MiB per queued member for its private raw/packed spools
-        // and task metadata. Grouping is never used for unknown/large inputs.
-        std::size_t lanes = last - first, group_width = 1;
-        constexpr std::size_t small_max = 64u << 10, max_group = 8;
-        std::size_t small_count = 0;
-        bool any_codec = false;
-        while (first + small_count < entries.size() && small_count < lanes * max_group) {
-            const auto& in = entries[first + small_count];
-            if (!in.declared_size || in.declared_size > small_max) break;
-            any_codec |= needs_codec(in);
-            ++small_count;
-        }
-        if (small_count >= 2 * lanes) {
-            InputEntry probe;
-            probe.declared_size = small_max;
-            probe.compress = any_codec;
-            const auto worst = worker_reservation(probe, opt);
-            for (std::size_t width = max_group; width >= 2; --width) {
-                const auto count = std::min(small_count, lanes * width);
-                const auto actual_width = (count + lanes - 1) / lanes;
-                const auto actual_lanes = (count + actual_width - 1) / actual_width;
-                // Do not reduce the number of active lanes to gain grouping.
-                if (actual_lanes != lanes) continue;
-                const auto queued = std::uint64_t(count) * (1u << 20);
-                if (queued > opt.worker_memory_budget || worst > (opt.worker_memory_budget - queued) / lanes)
-                    continue;
-                last = first + count;
-                group_width = actual_width;
-                reserve = worst * lanes + queued;
-                break;
-            }
-        }
+        const std::size_t lanes = lane_cost.size();
+        // Whole rounds only, so member i always runs on lane i % lanes across batches.
+        last = first + (last - first) / lanes * lanes;
+        const std::uint64_t reserve = lane_total + queued;
         stats.max_parallel_workers = std::max(stats.max_parallel_workers, lanes);
         stats.peak_worker_reservation = std::max(stats.peak_worker_reservation, reserve);
         if (!executor) executor = std::make_unique<Executor>();
@@ -2377,9 +2280,8 @@ void prepare_in_order(const std::vector<InputEntry>& entries, TempSpool& final_s
         serial_codecs.reset();
         slot_codecs.resize(lanes);
         for (std::size_t lane = 0; lane < lanes; ++lane) {
-            const auto begin = first + lane * group_width, end = std::min(last, begin + group_width);
             bool needed = false;
-            for (auto i = begin; i < end; ++i) needed |= needs_codec(entries[i]);
+            for (auto i = first + lane; i < last; i += lanes) needed |= needs_codec(entries[i]);
             if (!needed)
                 slot_codecs[lane].reset();
             else if (!slot_codecs[lane])
@@ -2394,8 +2296,6 @@ void prepare_in_order(const std::vector<InputEntry>& entries, TempSpool& final_s
         local.threads = 1;
         std::uint64_t staged_progress = stats.logical_input_bytes;
         using Task = std::packaged_task<std::pair<P, std::uint64_t>()>;
-        std::vector<std::shared_ptr<Task>> group;
-        group.reserve(group_width);
         for (std::size_t i = first; i < last; ++i) {
             const auto& input = entries[i];
             if (!input.open) fail("input entry has no stream factory: " + input.path);
@@ -2432,27 +2332,17 @@ void prepare_in_order(const std::vector<InputEntry>& entries, TempSpool& final_s
             // Each task owns its spools. The executor drains and joins on unwind.
             auto copy = job.input;
             auto packed = job.packed;
-            auto cache = slot_codecs[(i - first) / group_width];
+            const auto lane = (i - first) % lanes;
+            auto cache = slot_codecs[lane];
             auto task = std::make_shared<Task>([prepare, copy, packed, local, cache]() {
                 CodecScope scope(cache.get());
                 return prepare(copy, *packed, local, 0);
             });
             job.result = task->get_future();
             jobs.push_back(std::move(job));
-            if (group_width == 1)
-                executor->submit(i - first, [task] { (*task)(); });
-            else {
-                group.push_back(std::move(task));
-                if (group.size() == group_width || i + 1 == last) {
-                    // Each lane owns its jobs/spools; exactly one task at a
-                    // time uses the lane's codec cache, even on cancellation.
-                    executor->submit((i - first) / group_width, [tasks = std::move(group)] {
-                        for (const auto& t : tasks) (*t)();
-                    });
-                    group.clear();
-                    group.reserve(group_width);
-                }
-            }
+            // Each lane runs its members in order on one thread, so a codec cache
+            // never moves between threads.
+            executor->submit(lane, [task] { (*task)(); });
         }
         auto& buf = transfer;
         for (std::size_t j = 0; j < jobs.size(); ++j) {

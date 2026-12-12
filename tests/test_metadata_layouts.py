@@ -183,12 +183,13 @@ def dx10(ver, count=6, placement="after", compressed=False, reverse=False, paddi
 
 
 def dds_payload(b, canonical=True):
+    # canonical: 7BSA's extraction, which writes BSArch's header (a legacy DXT1 header for BC1).
     assert b[:4] == b"DDS " and u32(b, 4) == 124
     assert (u32(b, 12), u32(b, 16), u32(b, 28)) == (32, 32, 6)
     if b[84:88] == b"DX10":
-        assert u32(b, 128) == 71
+        assert not canonical and u32(b, 128) == 71
         return b[148:]
-    assert not canonical and b[84:88] == b"DXT1"
+    assert b[84:88] == b"DXT1"
     return b[128:]
 
 

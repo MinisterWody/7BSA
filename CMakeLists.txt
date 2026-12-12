@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(SevenBSA VERSION 1.0.0 LANGUAGES C CXX)
+project(SevenBSA VERSION 1.1.0 LANGUAGES C CXX)
 
 # 7BSA: a 7-Zip format plugin (7BSA.dll) for Bethesda BSA/BA2 archives, plus the portable
 # archive core it is built on. On Windows (or a MinGW cross build) the plugin DLL is built;
@@ -13,14 +13,50 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
 if(MINGW)
-    # A self-contained DLL: no libstdc++/libgcc/winpthread or zlib DLLs next to 7-Zip.
-    set(ZLIB_USE_STATIC_LIBS ON)
+    # A self-contained DLL: no libstdc++/libgcc/winpthread DLLs next to 7-Zip.
     add_link_options(-static -static-libgcc -static-libstdc++)
 endif()
-find_package(ZLIB REQUIRED)
 find_package(Threads REQUIRED)
 
-# --- Vendored codecs (unmodified upstream sources) -------------------------------------------
+# --- Vendored codecs -------------------------------------------------------------------------
+# zlib 1.3.1, unmodified: the version BSArch links (Delphi's System.ZLib), used everywhere.
+set(ZLIB_DIR ${CMAKE_CURRENT_SOURCE_DIR}/third_party/zlib-1.3.1)
+add_library(sevenbsa_zlib STATIC
+    ${ZLIB_DIR}/adler32.c ${ZLIB_DIR}/compress.c ${ZLIB_DIR}/crc32.c ${ZLIB_DIR}/deflate.c
+    ${ZLIB_DIR}/infback.c ${ZLIB_DIR}/inffast.c ${ZLIB_DIR}/inflate.c ${ZLIB_DIR}/inftrees.c
+    ${ZLIB_DIR}/trees.c ${ZLIB_DIR}/uncompr.c ${ZLIB_DIR}/zutil.c)
+target_include_directories(sevenbsa_zlib PUBLIC ${ZLIB_DIR})
+if(NOT MSVC)
+    target_compile_options(sevenbsa_zlib PRIVATE -w)
+endif()
+
+# libdeflate 1.24 and LZ4 1.10.0, unmodified: the versions BSArch links. Only the BSArch-identical
+# packer (src/bsarch_pack.cpp) uses them; their symbols get a bsarch_ prefix so they can sit next
+# to the tuned copies below.
+set(UPSTREAM_DIR ${CMAKE_CURRENT_SOURCE_DIR}/third_party/upstream)
+add_library(sevenbsa_upstream_codecs STATIC
+    ${UPSTREAM_DIR}/libdeflate-1.24/lib/utils.c
+    ${UPSTREAM_DIR}/libdeflate-1.24/lib/arm/cpu_features.c
+    ${UPSTREAM_DIR}/libdeflate-1.24/lib/x86/cpu_features.c
+    ${UPSTREAM_DIR}/libdeflate-1.24/lib/deflate_compress.c
+    ${UPSTREAM_DIR}/libdeflate-1.24/lib/adler32.c
+    ${UPSTREAM_DIR}/libdeflate-1.24/lib/zlib_compress.c
+    ${UPSTREAM_DIR}/lz4-1.10.0/lib/lz4.c
+    ${UPSTREAM_DIR}/lz4-1.10.0/lib/lz4hc.c
+    ${UPSTREAM_DIR}/lz4-1.10.0/lib/lz4frame.c
+    ${UPSTREAM_DIR}/lz4-1.10.0/lib/xxhash.c)
+if(MSVC)
+    target_compile_options(sevenbsa_upstream_codecs PRIVATE /FI${UPSTREAM_DIR}/bsarch_prefix.h)
+else()
+    target_compile_options(sevenbsa_upstream_codecs PRIVATE "SHELL:-include ${UPSTREAM_DIR}/bsarch_prefix.h")
+endif()
+if(CMAKE_C_COMPILER_ID MATCHES "Clang")
+    target_compile_definitions(sevenbsa_upstream_codecs PRIVATE
+        LIBDEFLATE_ASSEMBLER_DOES_NOT_SUPPORT_AVX512VNNI LIBDEFLATE_ASSEMBLER_DOES_NOT_SUPPORT_VPCLMULQDQ)
+endif()
+
+# Tuned libdeflate 1.23 and LZ4 1.10.0 (patches in third_party/patches) for the other compression
+# settings.
 set(LIBDEFLATE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/third_party/libdeflate-1.23)
 add_library(sevenbsa_libdeflate STATIC
     ${LIBDEFLATE_DIR}/lib/utils.c
@@ -44,9 +80,10 @@ add_library(sevenbsa_lz4 STATIC ${LZ4_DIR}/lz4.c ${LZ4_DIR}/lz4hc.c ${LZ4_DIR}/l
 target_include_directories(sevenbsa_lz4 PUBLIC ${LZ4_DIR})
 
 # --- Archive core ----------------------------------------------------------------------------
-add_library(sevenbsa_core STATIC src/ba2_core.cpp src/bsa_core.cpp)
+add_library(sevenbsa_core STATIC src/ba2_core.cpp src/bsa_core.cpp src/bsarch_pack.cpp src/bsarch_stored.cpp)
 target_include_directories(sevenbsa_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
-target_link_libraries(sevenbsa_core PUBLIC sevenbsa_libdeflate sevenbsa_lz4 ZLIB::ZLIB Threads::Threads)
+target_link_libraries(sevenbsa_core PUBLIC sevenbsa_libdeflate sevenbsa_lz4 sevenbsa_upstream_codecs sevenbsa_zlib
+    Threads::Threads)
 target_compile_definitions(sevenbsa_core PUBLIC
     SEVENBSA_HAVE_LIBDEFLATE=1 SEVENBSA_STATIC_LIBDEFLATE=1 SEVENBSA_HAVE_LZ4=1 SEVENBSA_STATIC_LZ4=1)
 if(MSVC)
@@ -81,6 +118,9 @@ foreach(tool sevenbsa_extract sevenbsa_pack_backend)
         target_link_options(${tool} PRIVATE -municode)
     endif()
 endforeach()
+# BSArch-compatible pack/unpack (folder <-> archive), used by the differential tests against BSArch.
+add_executable(sevenbsa_bsarch tools/bsarch_tool.cpp)
+target_link_libraries(sevenbsa_bsarch PRIVATE sevenbsa_core)
 
 # --- Tests (Linux) ---------------------------------------------------------------------------
 if(BUILD_TESTING AND UNIX)
@@ -110,6 +150,9 @@ if(BUILD_TESTING AND UNIX)
     sevenbsa_cpp_test(linked_codec_tests tests/test_linked_codec.cpp)
     sevenbsa_cpp_test(lz4_codec_tests tests/test_lz4_codec.cpp)
     sevenbsa_cpp_test(lz4_bound_tests tests/test_lz4_bound.cpp)
+    sevenbsa_cpp_test(bsarch_copy_tests tests/test_bsarch_copy.cpp)
+    sevenbsa_cpp_test(bsarch_names_tests tests/test_bsarch_names.cpp)
+    sevenbsa_cpp_test(bsarch_levels_tests tests/test_bsarch_levels.cpp)
 
     add_test(NAME core COMMAND core_tests)
     add_test(NAME parallel_writer COMMAND parallel_writer_tests)
@@ -127,6 +170,9 @@ if(BUILD_TESTING AND UNIX)
     add_test(NAME linked_codec COMMAND linked_codec_tests)
     add_test(NAME lz4_codec COMMAND lz4_codec_tests)
     add_test(NAME lz4_bound COMMAND lz4_bound_tests)
+    add_test(NAME bsarch_copy COMMAND bsarch_copy_tests)
+    add_test(NAME bsarch_names COMMAND bsarch_names_tests)
+    add_test(NAME bsarch_levels COMMAND bsarch_levels_tests)
 
     # Python tests: independent format readers, BSArch/Archive2 reference parity, workflows
     function(sevenbsa_py_test name script)
@@ -153,6 +199,14 @@ if(BUILD_TESTING AND UNIX)
     sevenbsa_py_test(parallel_correctness test_parallel_correctness.py ${PACK})
     sevenbsa_py_test(compression_ratio test_compression_ratio.py ${PACK})
     set(W ${CMAKE_CURRENT_BINARY_DIR}/test-work)
+    # Byte identity with BSArch: packs and unpacks every recorded case (tests/fixtures/bsarch_reference.json),
+    # writing BA2 data straight into the archive; then repacks each archive with and without -copy
+    # (what updates do with 7BSA.ini [Update] CopyUnchanged=0/1), which must give the same archive.
+    sevenbsa_py_test(bsarch_identity bsarch_diff.py check --tool $<TARGET_FILE:sevenbsa_bsarch>
+        --work ${W}/bsarch-identity --repack)
+    # The same through the spool (standard output, BSA data).
+    sevenbsa_py_test(bsarch_identity_spool bsarch_diff.py check --tool $<TARGET_FILE:sevenbsa_bsarch>
+        --work ${W}/bsarch-identity-spool --extra=-spool)
     sevenbsa_py_test(zlib_store_policy test_zlib_store_policy.py ${PACK} ${W}/zlib-store-policy)
     sevenbsa_py_test(streaming_writer test_streaming_writer.py ${PACK} ${W}/streaming-writer)
     sevenbsa_py_test(codec_cache test_codec_cache.py ${PACK} ${W}/codec-cache)

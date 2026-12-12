@@ -31,8 +31,10 @@ B7Z_IID(IProgress, 0x00, 0x05);
 B7Z_IID(ISequentialInStream, 0x03, 0x01);
 B7Z_IID(ISequentialOutStream, 0x03, 0x02);
 B7Z_IID(IInStream, 0x03, 0x03);
+B7Z_IID(IOutStream, 0x03, 0x04);
 B7Z_IID(IStreamGetSize, 0x03, 0x06);
 B7Z_IID(IArchiveOpenCallback, 0x06, 0x10);
+B7Z_IID(IArchiveOpenVolumeCallback, 0x06, 0x30);
 B7Z_IID(IArchiveExtractCallback, 0x06, 0x20);
 B7Z_IID(IInArchive, 0x06, 0x60);
 B7Z_IID(IArchiveUpdateCallback, 0x06, 0x80);
@@ -54,6 +56,10 @@ struct ISequentialOutStream : public IUnknown {
 };
 struct IInStream : public ISequentialInStream {
     virtual HRESULT STDMETHODCALLTYPE Seek(Int64 offset, UInt32 seekOrigin, UInt64* newPosition) noexcept = 0;
+};
+struct IOutStream : public ISequentialOutStream {
+    virtual HRESULT STDMETHODCALLTYPE Seek(Int64 offset, UInt32 seekOrigin, UInt64* newPosition) noexcept = 0;
+    virtual HRESULT STDMETHODCALLTYPE SetSize(UInt64 newSize) noexcept = 0;
 };
 struct IStreamGetSize : public IUnknown {
     virtual HRESULT STDMETHODCALLTYPE GetSize(UInt64* size) noexcept = 0;
@@ -110,6 +116,11 @@ enum { kOK = 0 };
 struct IArchiveOpenCallback : public IUnknown {
     virtual HRESULT STDMETHODCALLTYPE SetTotal(const UInt64* files, const UInt64* bytes) noexcept = 0;
     virtual HRESULT STDMETHODCALLTYPE SetCompleted(const UInt64* files, const UInt64* bytes) noexcept = 0;
+};
+
+struct IArchiveOpenVolumeCallback : public IUnknown {
+    virtual HRESULT STDMETHODCALLTYPE GetProperty(PROPID propID, PROPVARIANT* value) noexcept = 0;
+    virtual HRESULT STDMETHODCALLTYPE GetStream(const wchar_t* name, IInStream** inStream) noexcept = 0;
 };
 
 struct IArchiveExtractCallback : public IProgress {

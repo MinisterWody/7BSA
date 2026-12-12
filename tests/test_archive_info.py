@@ -67,7 +67,10 @@ for ref in manifest["references"]:
                     tile_mode=tile,
                     chunks=[],
                     stored_size=0,
-                    decoded_size=148,
+                    # BSArch's unpacked DDS header: 128 bytes for these DXGI formats, else 148.
+                    decoded_size=(
+                        128 if dxgi in (28, 49, 61, 65, 71, 74, 77, 80, 81, 83, 84, 85, 86, 87, 88) else 148
+                    ),
                 )
                 for _ in range(nc):
                     off, pk, raw, sm, em, tail = struct.unpack_from("<QIIHHI", b, pos)
